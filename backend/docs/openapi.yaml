@@ -1,0 +1,259 @@
+openapi: 3.0.3
+info:
+  title: BugNova API
+  version: 1.0.0
+  description: Account registration, JWT authentication, and service health for BugNova.
+servers:
+  - url: /
+tags:
+  - name: System
+  - name: Accounts
+
+paths:
+  /api/health/:
+    get:
+      tags: [System]
+      operationId: getHealth
+      summary: Check API health
+      responses:
+        '200':
+          description: The API is responding.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+              example:
+                status: ok
+
+  /api/auth/register/:
+    post:
+      tags: [Accounts]
+      operationId: registerAccount
+      summary: Register an account
+      description: Email is optional. Both password fields must match and satisfy the configured password validators.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrationRequest'
+      responses:
+        '201':
+          description: The new account was saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisteredAccount'
+        '400':
+          description: The body is invalid, or one or more registration fields failed validation.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Error'
+                  - $ref: '#/components/schemas/FieldErrors'
+              examples:
+                invalidJson:
+                  summary: Malformed JSON
+                  value:
+                    error: Invalid JSON.
+                duplicateUsername:
+                  summary: Username already exists
+                  value:
+                    errors:
+                      username:
+                        - message: A user with that username already exists.
+                          code: unique
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/auth/login/:
+    post:
+      tags: [Accounts]
+      operationId: loginAccount
+      summary: Log in and get an access token
+      description: Valid credentials for an active account return a JWT that expires in 15 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: The credentials were accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessToken'
+        '400':
+          description: The body is invalid, a credential is missing, or the credentials were rejected.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Invalid username or password.
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/auth/me/:
+    get:
+      tags: [Accounts]
+      operationId: getCurrentUser
+      summary: Get your account profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The profile for the active account identified by the token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          description: A valid access token for an active account is required.
+          headers:
+            WWW-Authenticate:
+              schema:
+                type: string
+                enum: [Bearer]
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Valid access token required.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Paste the access token from the login response into Swagger's Authorize dialog.
+
+  responses:
+    UnsupportedMediaType:
+      description: Send the request body as application/json.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Send application/json.
+
+  schemas:
+    RegistrationRequest:
+      type: object
+      required: [username, password1, password2]
+      properties:
+        username:
+          type: string
+          maxLength: 150
+          example: sara_example
+        email:
+          type: string
+          format: email
+          example: sara@example.com
+        password1:
+          type: string
+          format: password
+          writeOnly: true
+          example: Example!Cedar73
+        password2:
+          type: string
+          format: password
+          writeOnly: true
+          example: Example!Cedar73
+
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          example: sara_example
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          example: Example!Cedar73
+
+    RegisteredAccount:
+      type: object
+      required: [id, username]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        username:
+          type: string
+          example: sara_example
+
+    AccessToken:
+      type: object
+      required: [access_token, token_type]
+      properties:
+        access_token:
+          type: string
+          description: The signed JWT to send in the Authorization header.
+        token_type:
+          type: string
+          enum: [Bearer]
+
+    UserProfile:
+      type: object
+      additionalProperties: false
+      required: [id, username, email, first_name, last_name, is_active]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        username:
+          type: string
+          example: sara_example
+        email:
+          type: string
+          description: Empty when the account has no email address.
+          example: sara@example.com
+        first_name:
+          type: string
+          example: Sara
+        last_name:
+          type: string
+          example: ''
+        is_active:
+          type: boolean
+          example: true
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+
+    FieldErrors:
+      type: object
+      required: [errors]
+      properties:
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: object
+              required: [message, code]
+              properties:
+                message:
+                  type: string
+                code:
+                  type: string
