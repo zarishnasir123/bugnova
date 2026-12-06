@@ -8,7 +8,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from .authentication import require_access_token
 from .forms import RegisterForm
-from .tokens import create_access_token
+from .refresh_tokens import create_token_pair, rotate_refresh_token
 
 
 @csrf_exempt
@@ -62,10 +62,22 @@ def login(request):
     if user is None:
         return JsonResponse({"error": "Invalid username or password."}, status=400)
 
-    return JsonResponse({
-        "access_token": create_access_token(user),
-        "token_type": "Bearer",
-    })
+    return JsonResponse(create_token_pair(user))
+
+
+@csrf_exempt
+@require_POST
+@never_cache
+def refresh(request):
+    data, error = read_json_object(request)
+    if error is not None:
+        return error
+
+    tokens = rotate_refresh_token(data.get("refresh_token"))
+    if tokens is None:
+        return JsonResponse({"error": "Invalid or expired refresh token."}, status=400)
+
+    return JsonResponse(tokens)
 
 
 @require_GET

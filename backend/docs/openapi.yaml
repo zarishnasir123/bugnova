@@ -76,8 +76,8 @@ paths:
     post:
       tags: [Accounts]
       operationId: loginAccount
-      summary: Log in and get an access token
-      description: Valid credentials for an active account return a JWT that expires in 15 minutes.
+      summary: Log in and get a token pair
+      description: Valid credentials return a 15-minute access JWT and a refresh token for a 7-day session.
       requestBody:
         required: true
         content:
@@ -90,7 +90,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AccessToken'
+                $ref: '#/components/schemas/TokenPair'
         '400':
           description: The body is invalid, a credential is missing, or the credentials were rejected.
           content:
@@ -99,6 +99,36 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Invalid username or password.
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/auth/refresh/:
+    post:
+      tags: [Accounts]
+      operationId: refreshAccessToken
+      summary: Exchange a refresh token for a new token pair
+      description: Use the current refresh token once. Each successful exchange returns its replacement, with the original session expiry. Reusing a consumed token revokes that refresh session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: The refresh token was rotated and a new access token was issued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '400':
+          description: Invalid JSON or a missing, invalid, expired, reused, or revoked refresh token. Inactive accounts are also rejected.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Invalid or expired refresh token.
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
 
@@ -136,7 +166,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Paste the access token from the login response into Swagger's Authorize dialog.
+      description: Paste the access token from the login or refresh response into Swagger's Authorize dialog.
 
   responses:
     UnsupportedMediaType:
@@ -197,13 +227,30 @@ components:
           type: string
           example: sara_example
 
-    AccessToken:
+    RefreshRequest:
       type: object
-      required: [access_token, token_type]
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+          minLength: 43
+          maxLength: 43
+          pattern: '^[A-Za-z0-9_-]{43}$'
+          description: The current refresh token from the login or latest refresh response.
+          writeOnly: true
+
+    TokenPair:
+      type: object
+      required: [access_token, refresh_token, token_type]
       properties:
         access_token:
           type: string
-          description: The signed JWT to send in the Authorization header.
+          description: The signed JWT to send in the Authorization header. It expires in 15 minutes.
+        refresh_token:
+          type: string
+          minLength: 43
+          maxLength: 43
+          description: The one-time credential for the refresh endpoint.
         token_type:
           type: string
           enum: [Bearer]

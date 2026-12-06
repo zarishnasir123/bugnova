@@ -1,4 +1,5 @@
 from datetime import timedelta
+from uuid import uuid4
 
 import jwt
 from django.conf import settings
@@ -12,6 +13,7 @@ def create_access_token(user):
         {
             "sub": str(user.pk),
             "token_type": "access",
+            "jti": uuid4().hex,
             "iat": now,
             "exp": now + timedelta(minutes=15),
         },
