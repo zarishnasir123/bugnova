@@ -10,4 +10,5 @@ urlpatterns = [
     path("api/docs/", TemplateView.as_view(template_name="swagger_ui.html"), name="api-docs"),
     path("api/openapi.yaml", openapi_schema, name="api-schema"),
     path("api/auth/", include("accounts.urls")),
+    path("api/", include("projects.urls")),
 ]

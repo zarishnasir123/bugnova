@@ -1,10 +1,10 @@
-import json
-
 from django.contrib.auth import authenticate
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
+
+from config.api import read_json_object
 
 from .authentication import require_access_token
 from .forms import RegisterForm
@@ -26,21 +26,6 @@ def register(request):
     return JsonResponse({"id": user.pk, "username": user.username}, status=201)
 
 
-def read_json_object(request):
-    if request.content_type != "application/json":
-        return None, JsonResponse({"error": "Send application/json."}, status=415)
-
-    try:
-        data = json.loads(request.body)
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return None, JsonResponse({"error": "Invalid JSON."}, status=400)
-
-    if not isinstance(data, dict):
-        return None, JsonResponse({"error": "Send a JSON object."}, status=400)
-
-    return data, None
-
-
 @csrf_exempt
 @require_POST
 @never_cache
@@ -58,7 +43,10 @@ def login(request):
     if not isinstance(password, str) or not password:
         return JsonResponse({"error": "Password is required."}, status=400)
 
-    user = authenticate(request, username=username.strip(), password=password)
+    # Postgres rejects NUL in text, and registration never stores it in a username.
+    user = None
+    if "\x00" not in username:
+        user = authenticate(request, username=username.strip(), password=password)
     if user is None:
         return JsonResponse({"error": "Invalid username or password."}, status=400)
 

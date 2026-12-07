@@ -51,3 +51,36 @@ An access token lasts 15 minutes. The refresh session lasts 7 days from login, a
 Logout uses the refresh token to identify the session, so it can succeed after the access token expires. Access tokens issued before session binding continue to expire on their original schedule. A fresh login gives tokens linked to a revocable session.
 
 The JSON POST endpoints return `415` when the request media type is unsupported. A malformed JSON body or a body with a non-object JSON value returns `400` with an `error` message.
+
+## Projects and memberships
+
+Authorize with an access token in Swagger. Each project and membership route ends with a trailing slash.
+
+| Method and path | Required membership | Successful response |
+|---|---|---|
+| POST /api/projects/ | Signed-in user | 201 with the project and `my_role: LEAD` |
+| GET /api/projects/ | Signed-in user | 200 with `count` and project summaries, scoped to active memberships |
+| GET /api/projects/{id}/ | Active member | 200 with project details and the caller's role |
+| GET /api/projects/{id}/members/ | Active member | 200 with `members`, active by default. Leads can use `?is_active=false` for inactive memberships, including those of deactivated accounts |
+| POST /api/projects/{id}/members/ | Active lead | 201 for a new membership, 200 for a reactivated or existing membership |
+| PATCH /api/projects/{id}/members/{member_id}/ | Active lead | 200 with the updated membership |
+
+To create a project, send `{"name": "E-commerce Application", "key": "ecom", "description": "Online shopping platform"}`. The server saves `ECOM`, derives `created_by` from the access token and assigns the creator `LEAD`. The database saves both rows in the same transaction. Sending the normalized key again returns `409`. Sending `created_by` or `my_role` in the body returns `400`.
+
+To add a team member, send `{"user_id": 2, "role": "QA"}` using an active user's actual ID. The response includes the project ID and membership ID. Re-adding an inactive membership reuses its ID. Repeating the add for an active membership preserves its role. Use the membership ID from the response with PATCH to change `role`, `is_active`, or both. The last active lead cannot be removed or demoted through the API.
+
+The project list returns `id`, `name`, `key`, and `my_role` per project. `count` is the number of visible projects. An account with no active memberships receives `{"count": 0, "projects": []}`.
+
+### Project permissions
+
+The access token identifies the caller and their login session. Project authorization reads the current membership from the database on each protected request. Role changes take effect on the next request with the same valid token.
+
+| Action within a project | Lead | Developer | QA |
+|---|---|---|---|
+| View the project and active roster | Yes | Yes | Yes |
+| View inactive memberships | Yes | No | No |
+| Add, update, or deactivate memberships | Yes | No | No |
+
+Project creation is available to any authenticated user. The permissions above apply to active project memberships.
+
+Use a second test account to verify access. A project is absent from the account's list when the account lacks an active membership in that project. Its detail endpoint then returns `404`. Once added to the team, it can read the project. A non-lead member receives `403` when attempting a membership change.

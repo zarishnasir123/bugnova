@@ -2,12 +2,14 @@ openapi: 3.0.3
 info:
   title: BugNova API
   version: 1.0.0
-  description: Account registration, JWT authentication, and service health for BugNova.
+  description: Account registration, JWT authentication, project and membership management, and service health for BugNova.
 servers:
   - url: /
 tags:
   - name: System
   - name: Accounts
+  - name: Projects
+  - name: Memberships
 
 paths:
   /api/health/:
@@ -186,7 +188,221 @@ paths:
               example:
                 error: Valid access token required.
 
+  /api/projects/:
+    post:
+      tags: [Projects]
+      operationId: createProject
+      summary: Create project
+      description: The authenticated user becomes the creator and the first project lead.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectCreateRequest'
+      responses:
+        '201':
+          description: Project and lead membership were created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          $ref: '#/components/responses/ProjectInvalidRequest'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '409':
+          description: That normalized project key already exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+    get:
+      tags: [Projects]
+      operationId: listMyProjects
+      summary: List my projects
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Projects in which the caller has an active membership.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [count, projects]
+                properties:
+                  count:
+                    type: integer
+                    minimum: 0
+                    description: Number of projects returned for the caller.
+                  projects:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProjectSummary'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+
+  /api/projects/{id}/:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Projects]
+      operationId: retrieveProject
+      summary: Retrieve project details
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Project details for an active member.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '404':
+          $ref: '#/components/responses/ProjectNotFound'
+
+  /api/projects/{id}/members/:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Memberships]
+      operationId: listProjectMembers
+      summary: List team members
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: is_active
+          in: query
+          description: Return active team members by default. Project leads can set false to list inactive memberships, including memberships of deactivated accounts.
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: Team memberships matching the requested active status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [members]
+                properties:
+                  members:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProjectMembership'
+        '400':
+          $ref: '#/components/responses/ProjectInvalidRequest'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectLeadRequired'
+        '404':
+          $ref: '#/components/responses/ProjectNotFound'
+    post:
+      tags: [Memberships]
+      operationId: addProjectMember
+      summary: Add team member
+      description: A lead can add an active account or reactivate its existing membership. An active membership keeps its current role.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectMemberRequest'
+      responses:
+        '201':
+          description: A new team membership was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectMembershipSummary'
+        '200':
+          description: The existing membership was reactivated or was already active.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectMembershipSummary'
+        '400':
+          $ref: '#/components/responses/ProjectInvalidRequest'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectLeadRequired'
+        '404':
+          $ref: '#/components/responses/ProjectNotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/projects/{id}/members/{member_id}/:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: member_id
+        in: path
+        required: true
+        description: Membership ID returned by the members APIs.
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    patch:
+      tags: [Memberships]
+      operationId: updateProjectMembership
+      summary: Update membership
+      description: A lead can update the role or active status. The project must retain an active lead.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectMembershipUpdate'
+      responses:
+        '200':
+          description: The updated membership.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectMembership'
+        '400':
+          $ref: '#/components/responses/ProjectInvalidRequest'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectLeadRequired'
+        '404':
+          $ref: '#/components/responses/ProjectNotFound'
+        '409':
+          description: The change would remove the last active lead.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
 components:
+  parameters:
+    ProjectId:
+      name: id
+      in: path
+      required: true
+      description: Project ID.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+
   securitySchemes:
     bearerAuth:
       type: http
@@ -195,6 +411,41 @@ components:
       description: Paste the access token from the login or refresh response into Swagger's Authorize dialog.
 
   responses:
+    ProjectInvalidRequest:
+      description: The JSON body or one of its fields is invalid.
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/Error'
+              - $ref: '#/components/schemas/ProjectFieldErrors'
+
+    ProjectUnauthorized:
+      description: A valid Bearer access token is required.
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            enum: [Bearer]
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    ProjectLeadRequired:
+      description: The caller is an active project member and a lead role is required for this action.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    ProjectNotFound:
+      description: The project is unavailable to the caller or the membership does not belong to this project.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
     UnsupportedMediaType:
       description: Send the request body as application/json.
       content:
@@ -306,6 +557,150 @@ components:
         is_active:
           type: boolean
           example: true
+
+    ProjectCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name, key]
+      properties:
+        name:
+          type: string
+          description: Required, with up to 200 characters after trimming.
+          example: E-commerce Application
+        key:
+          type: string
+          description: Required, with up to 12 characters after trimming and uppercase normalization.
+          example: ECOM
+        description:
+          type: string
+          default: ''
+          example: Online shopping platform
+
+    Project:
+      type: object
+      additionalProperties: false
+      required: [id, name, key, description, created_by, my_role]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: E-commerce Application
+        key:
+          type: string
+          example: ECOM
+        description:
+          type: string
+          example: Online shopping platform
+        created_by:
+          type: integer
+          format: int64
+          example: 1
+        my_role:
+          $ref: '#/components/schemas/ProjectRole'
+
+    ProjectSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, key, my_role]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: E-commerce Application
+        key:
+          type: string
+          example: ECOM
+        my_role:
+          $ref: '#/components/schemas/ProjectRole'
+
+    ProjectRole:
+      type: string
+      enum: [LEAD, DEVELOPER, QA]
+
+    ProjectMemberRequest:
+      type: object
+      additionalProperties: false
+      required: [user_id, role]
+      properties:
+        user_id:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 2
+        role:
+          $ref: '#/components/schemas/ProjectRole'
+
+    ProjectMembershipUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        role:
+          $ref: '#/components/schemas/ProjectRole'
+        is_active:
+          type: boolean
+
+    ProjectMembershipSummary:
+      type: object
+      additionalProperties: false
+      required: [id, project_id, user_id, username, role, is_active]
+      properties:
+        id:
+          type: integer
+          format: int64
+        project_id:
+          type: integer
+          format: int64
+        user_id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        role:
+          $ref: '#/components/schemas/ProjectRole'
+        is_active:
+          type: boolean
+
+    ProjectMembership:
+      type: object
+      additionalProperties: false
+      required: [id, project_id, user_id, username, role, is_active, joined_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        project_id:
+          type: integer
+          format: int64
+        user_id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        role:
+          $ref: '#/components/schemas/ProjectRole'
+        is_active:
+          type: boolean
+        joined_at:
+          type: string
+          format: date-time
+
+    ProjectFieldErrors:
+      type: object
+      required: [errors]
+      properties:
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
 
     Error:
       type: object
