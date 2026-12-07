@@ -21,6 +21,8 @@ def _get_or_add_project_member(*, project, user, role):
         user=user,
         defaults={"role": role},
     )
+    if not created and membership.is_active:
+        raise ProjectConflict("User is already an active member of this project.")
     if not membership.is_active:
         membership.is_active = True
         membership.role = role

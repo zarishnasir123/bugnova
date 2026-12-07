@@ -310,7 +310,7 @@ paths:
       tags: [Memberships]
       operationId: addProjectMember
       summary: Add team member
-      description: A lead can add an active account or reactivate its existing membership. An active membership keeps its current role.
+      description: A lead can add an active account or reactivate its inactive membership. Adding a user who is already an active member returns 409; use PATCH to change their role.
       security:
         - bearerAuth: []
       requestBody:
@@ -327,7 +327,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProjectMembershipSummary'
         '200':
-          description: The existing membership was reactivated or was already active.
+          description: The user's inactive membership was reactivated.
           content:
             application/json:
               schema:
@@ -340,6 +340,12 @@ paths:
           $ref: '#/components/responses/ProjectLeadRequired'
         '404':
           $ref: '#/components/responses/ProjectNotFound'
+        '409':
+          description: The user is already an active member of this project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
 

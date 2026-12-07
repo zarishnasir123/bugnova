@@ -62,12 +62,12 @@ Authorize with an access token in Swagger. Each project and membership route end
 | GET /api/projects/ | Signed-in user | 200 with `count` and project summaries, scoped to active memberships |
 | GET /api/projects/{id}/ | Active member | 200 with project details and the caller's role |
 | GET /api/projects/{id}/members/ | Active member | 200 with `members`, active by default. Leads can use `?is_active=false` for inactive memberships, including those of deactivated accounts |
-| POST /api/projects/{id}/members/ | Active lead | 201 for a new membership, 200 for a reactivated or existing membership |
+| POST /api/projects/{id}/members/ | Active lead | 201 for a new membership, 200 for a reactivated membership, 409 if the user is already an active member |
 | PATCH /api/projects/{id}/members/{member_id}/ | Active lead | 200 with the updated membership |
 
 To create a project, send `{"name": "E-commerce Application", "key": "ecom", "description": "Online shopping platform"}`. The server saves `ECOM`, derives `created_by` from the access token and assigns the creator `LEAD`. The database saves both rows in the same transaction. Sending the normalized key again returns `409`. Sending `created_by` or `my_role` in the body returns `400`.
 
-To add a team member, send `{"user_id": 2, "role": "QA"}` using an active user's actual ID. The response includes the project ID and membership ID. Re-adding an inactive membership reuses its ID. Repeating the add for an active membership preserves its role. Use the membership ID from the response with PATCH to change `role`, `is_active`, or both. The last active lead cannot be removed or demoted through the API.
+To add a team member, send `{"user_id": 2, "role": "QA"}` using an active user's actual ID. The response includes the project ID and membership ID. Re-adding an inactive membership reuses its ID. Adding a user who is already an active member returns `409`; change an active member's role with PATCH. Use the membership ID from the response with PATCH to change `role`, `is_active`, or both. The last active lead cannot be removed or demoted through the API.
 
 The project list returns `id`, `name`, `key`, and `my_role` per project. `count` is the number of visible projects. An account with no active memberships receives `{"count": 0, "projects": []}`.
 
