@@ -73,6 +73,7 @@ class LoginTests(TestCase):
             options={"require": ["sub", "token_type", "iat", "exp"]},
         )
         self.assertEqual(claims["sub"], str(self.user.pk))
+        self.assertEqual(claims["sid"], str(RefreshToken.objects.get(digest=digest).session_id))
         self.assertEqual(claims["token_type"], "access")
         self.assertEqual(claims["exp"] - claims["iat"], 900)
 
@@ -232,6 +233,58 @@ class RefreshTests(TestCase):
                 )
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.json(), {"error": "Invalid or expired refresh token."})
+
+
+class LogoutTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user(username="logout_test_user")
+        cls.first_login = create_token_pair(cls.user)
+        cls.second_login = create_token_pair(cls.user)
+
+    def post_token(self, endpoint, token):
+        return self.client.post(
+            reverse(f"accounts:{endpoint}"),
+            {"refresh_token": token},
+            content_type="application/json",
+        )
+
+    def me(self, token):
+        return self.client.get(reverse("accounts:me"), headers={"Authorization": f"Bearer {token}"})
+
+    def test_logout_revokes_only_the_selected_session(self):
+        first = self.first_login
+        second = self.second_login
+        self.assertEqual(self.me(first["access_token"]).status_code, 200)
+
+        response = self.post_token("logout", first["refresh_token"])
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.content, b"")
+        self.assertEqual(self.me(first["access_token"]).status_code, 401)
+        self.assertEqual(self.post_token("refresh", first["refresh_token"]).status_code, 400)
+        self.assertEqual(self.me(second["access_token"]).status_code, 200)
+        self.assertEqual(self.post_token("refresh", second["refresh_token"]).status_code, 200)
+
+    def test_logout_with_recently_rotated_token_revokes_the_replacement(self):
+        original = self.first_login["refresh_token"]
+        rotated = self.post_token("refresh", original)
+        self.assertEqual(rotated.status_code, 200)
+        replacement = rotated.json()
+
+        self.assertEqual(self.post_token("logout", original).status_code, 204)
+        self.assertEqual(self.me(replacement["access_token"]).status_code, 401)
+        self.assertEqual(self.post_token("refresh", replacement["refresh_token"]).status_code, 400)
+
+    def test_logout_can_be_repeated_and_hides_unknown_credentials(self):
+        token = self.first_login["refresh_token"]
+        self.assertEqual(self.post_token("logout", token).status_code, 204)
+        self.assertEqual(self.post_token("logout", token).status_code, 204)
+        self.assertEqual(self.post_token("logout", "x" * 43).status_code, 204)
+
+    def test_logout_requires_a_refresh_token_in_the_body(self):
+        response = self.client.post(reverse("accounts:logout"), {}, content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json(), {"error": "Refresh token is required."})
 
 
 class ConcurrentRefreshTests(TransactionTestCase):

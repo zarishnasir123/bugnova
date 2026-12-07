@@ -16,6 +16,7 @@ python manage.py runserver
 | `POST /api/auth/register/` | Public | `201` with the new user's `id` and `username` |
 | `POST /api/auth/login/` | Username and password | `200` with `access_token`, `refresh_token`, and `token_type` |
 | `POST /api/auth/refresh/` | Refresh token in JSON body | `200` with a new token pair |
+| `POST /api/auth/logout/` | Refresh token in JSON body | `204` with an empty body |
 | `GET /api/auth/me/` | Bearer access token | `200` with the current user's profile |
 
 ## Register
@@ -38,6 +39,15 @@ Login returns a generic `400` error for invalid credentials. Access tokens last 
 3. In Swagger **Authorize**, clear the previous authorization if present, then paste the new `access_token`. Run **GET /api/auth/me/** and check for `200` and the same user profile.
 4. To verify reuse rejection, submit the original refresh token again. It returns `400` and revokes that refresh session. Submitting the replacement from that session then also returns `400`. Log in again to start a new refresh session.
 
-An access token lasts 15 minutes. The refresh session lasts 7 days from login, and each refresh token is usable once within that window. A client should send one refresh request at a time for a session and use the replacement token for the next renewal. An issued access token keeps its own expiry. A missing, invalid, expired, or revoked refresh credential returns `400` with a generic error.
+An access token lasts 15 minutes. The refresh session lasts 7 days from login, and each refresh token is usable once within that window. A client should send one refresh request at a time for a session and use the replacement token for the next renewal. Revoking a session also invalidates access tokens issued for that session, even before their JWT expiry. A missing, invalid, expired, or revoked refresh credential returns `400` with a generic error.
+
+## Log out a session in Swagger
+
+1. Log in twice with the same test account. Keep the two token pairs separate. Authorize with the first access token and confirm **GET /api/auth/me/** returns `200`.
+2. In **POST /api/auth/logout/**, send `{"refresh_token": "<first login's refresh token>"}`. Expect `204` and an empty response body. Sending the same request again also returns `204`.
+3. Call **GET /api/auth/me/** with the first access token. Expect `401`. Send the first refresh token to **POST /api/auth/refresh/** and expect `400`.
+4. Authorize with the second login's access token and confirm **GET /api/auth/me/** still returns `200`. Its refresh token can still be exchanged.
+
+Logout uses the refresh token to identify the session, so it can succeed after the access token expires. Access tokens issued before session binding continue to expire on their original schedule. A fresh login gives tokens linked to a revocable session.
 
 The JSON POST endpoints return `415` when the request media type is unsupported. A malformed JSON body or a body with a non-object JSON value returns `400` with an `error` message.

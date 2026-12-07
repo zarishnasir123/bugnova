@@ -132,6 +132,32 @@ paths:
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
 
+  /api/auth/logout/:
+    post:
+      tags: [Accounts]
+      operationId: logoutAccount
+      summary: Log out a single session
+      description: Send a refresh token to revoke its session and reject access tokens bound to it. Repeating the request or sending an unknown token also returns 204.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '204':
+          description: Logout is complete. The response body is empty.
+        '400':
+          description: Invalid JSON or a missing, empty, or non-string refresh token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Refresh token is required.
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
   /api/auth/me/:
     get:
       tags: [Accounts]
@@ -147,7 +173,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/UserProfile'
         '401':
-          description: A valid access token for an active account is required.
+          description: A valid access token for an active account and a non-revoked session is required.
           headers:
             WWW-Authenticate:
               schema:
@@ -250,7 +276,7 @@ components:
           type: string
           minLength: 43
           maxLength: 43
-          description: The one-time credential for the refresh endpoint.
+          description: The credential for refresh or logout. Each successful refresh replaces it.
         token_type:
           type: string
           enum: [Bearer]

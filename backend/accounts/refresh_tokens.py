@@ -23,15 +23,12 @@ def create_token_pair(user):
 
 
 def rotate_refresh_token(raw_token):
-    if not isinstance(raw_token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", raw_token):
+    token = _find_refresh_token(raw_token)
+    if token is None:
         return None
 
     with transaction.atomic():
-        token = RefreshToken.objects.filter(digest=_digest(raw_token)).first()
-        if token is None:
-            return None
-
-        # Every refresh in the session takes the same lock, including replays.
+        # Refresh and logout serialize on this session row.
         session = RefreshSession.objects.select_for_update().filter(pk=token.session_id).first()
         now = timezone.now()
         if session is None or session.revoked_at is not None or session.expires_at <= now:
@@ -50,11 +47,27 @@ def rotate_refresh_token(raw_token):
         return _issue_token_pair(session)
 
 
+def revoke_refresh_session(raw_token):
+    token = _find_refresh_token(raw_token)
+    if token is not None:
+        # A rotation may have consumed this token while logout was in flight.
+        RefreshSession.objects.filter(
+            pk=token.session_id,
+            revoked_at__isnull=True,
+        ).update(revoked_at=timezone.now())
+
+
+def _find_refresh_token(raw_token):
+    if not isinstance(raw_token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", raw_token):
+        return None
+    return RefreshToken.objects.filter(digest=_digest(raw_token)).first()
+
+
 def _issue_token_pair(session):
     raw_token = token_urlsafe(32)
     RefreshToken.objects.create(session=session, digest=_digest(raw_token))
     return {
-        "access_token": create_access_token(session.user),
+        "access_token": create_access_token(session.user, session_id=session.pk),
         "refresh_token": raw_token,
         "token_type": "Bearer",
     }

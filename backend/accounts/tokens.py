@@ -6,20 +6,20 @@ from django.conf import settings
 from django.utils import timezone
 
 
-def create_access_token(user):
+def create_access_token(user, *, session_id=None):
     now = timezone.now()
+    claims = {
+        "sub": str(user.pk),
+        "token_type": "access",
+        "jti": uuid4().hex,
+        "iat": now,
+        "exp": now + timedelta(minutes=15),
+    }
+    if session_id is not None:
+        claims["sid"] = str(session_id)
 
-    return jwt.encode(
-        {
-            "sub": str(user.pk),
-            "token_type": "access",
-            "jti": uuid4().hex,
-            "iat": now,
-            "exp": now + timedelta(minutes=15),
-        },
-        settings.JWT_SIGNING_KEY,
-        algorithm="HS256",
-    )
+    return jwt.encode(claims, settings.JWT_SIGNING_KEY, algorithm="HS256")
+
 
 def decode_access_token(token):
     claims = jwt.decode(

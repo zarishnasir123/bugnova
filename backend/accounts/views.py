@@ -1,14 +1,14 @@
 import json
 
 from django.contrib.auth import authenticate
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from .authentication import require_access_token
 from .forms import RegisterForm
-from .refresh_tokens import create_token_pair, rotate_refresh_token
+from .refresh_tokens import create_token_pair, revoke_refresh_session, rotate_refresh_token
 
 
 @csrf_exempt
@@ -78,6 +78,22 @@ def refresh(request):
         return JsonResponse({"error": "Invalid or expired refresh token."}, status=400)
 
     return JsonResponse(tokens)
+
+
+@csrf_exempt
+@require_POST
+@never_cache
+def logout(request):
+    data, error = read_json_object(request)
+    if error is not None:
+        return error
+
+    token = data.get("refresh_token")
+    if not isinstance(token, str) or not token:
+        return JsonResponse({"error": "Refresh token is required."}, status=400)
+
+    revoke_refresh_session(token)
+    return HttpResponse(status=204)
 
 
 @require_GET

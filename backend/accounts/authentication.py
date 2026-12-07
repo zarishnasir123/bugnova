@@ -27,10 +27,17 @@ def require_access_token(view):
         try:
             claims = decode_access_token(authorization[1])
             user_id = int(claims["sub"])
-        except (InvalidTokenError, ValueError):
+            session_id = int(claims["sid"]) if "sid" in claims else None
+        except (InvalidTokenError, TypeError, ValueError):
             return _unauthorized()
 
-        user = User.objects.filter(pk=user_id, is_active=True).first()
+        users = User.objects.filter(pk=user_id, is_active=True)
+        if session_id is not None:
+            users = users.filter(
+                refreshsession__pk=session_id,
+                refreshsession__revoked_at__isnull=True,
+            )
+        user = users.first()
         if user is None:
             return _unauthorized()
 
