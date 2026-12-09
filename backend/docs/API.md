@@ -21,7 +21,7 @@ python manage.py runserver
 
 ## Register
 
-Send an `application/json` body with `username`, `password1`, and `password2`. The two passwords must match. The `email` field is optional. Invalid input or a duplicate username returns `400`. Registration validation errors are grouped by field under `errors`.
+Send an `application/json` body with `username`, `password1`, and `password2`. The two passwords must match. The `email` field is optional. Invalid input or a duplicate username returns `400`. Registration validation errors are grouped by field under `error.details.fields`.
 
 ## Try login and the protected profile in Swagger
 

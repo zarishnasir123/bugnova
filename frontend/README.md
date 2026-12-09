@@ -35,7 +35,7 @@ Run it from `backend/` with a private `BUGNOVA_DEMO_PASSWORD` process value if t
 
 ## Architecture and sessions
 
-React routes are protected by the auth provider. Axios sends the current in-memory access token and coordinates refresh across simultaneous eligible requests. Each request is replayed at most once after a successful refresh. Sign-out clears browser memory and the TanStack Query cache and asks Django to revoke the refresh session. A full page reload ends the browser session because the current API returns refresh credentials in JSON. The planned same-origin backend-for-frontend design can add safe persistence when needed. [Backend hardening](../backend/docs/hardening.md)
+React routes are protected by the auth provider. Axios sends the current in-memory access token and coordinates refresh across simultaneous eligible requests. Each request is replayed at most once after a successful refresh. Sign-out clears browser memory and the TanStack Query cache and asks Django to revoke the refresh session. A full page reload clears the in-memory credentials, so the user must sign in again. The planned same-origin backend-for-frontend design can add safe persistence when needed. [Backend hardening](../backend/docs/hardening.md)
 
 The UI uses Tailwind CSS and local shadcn-style Button and Dialog primitives. TanStack Table controls issue columns and uses server-side search, filters and pagination. The Kanban board calls the same role-specific workflow endpoints as the issue actions. Recharts consumes API reporting data. Active analytics refresh on a 10-second interval, pause in a hidden tab and retain successful data if a refresh fails. API types are generated from Django's OpenAPI document.
 
