@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="BugNova is a workspace for bug triage and release readiness." />
+    <meta name="theme-color" content="#101014" />
+    <title>BugNova</title>
+    <script>
+      try {
+        var theme = localStorage.getItem("bugnova-theme") || "dark";
+        document.documentElement.dataset.theme = theme === "system"
+          ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+          : (theme === "light" ? "light" : "dark");
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

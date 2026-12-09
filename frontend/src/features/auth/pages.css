@@ -1,0 +1,37 @@
+.auth-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 1fr); min-height: 100dvh; }
+.auth-main { position: relative; display: grid; place-items: center; padding: 96px 32px 48px; }
+.auth-mark { position: absolute; inset: 28px auto auto 36px; display: inline-flex; align-items: center; min-height: 44px; border-radius: 8px; color: inherit; text-decoration: none; }
+.auth-mark .brand-icon { width: 36px; height: 36px; }
+.auth-card { width: min(100%, 386px); }
+.auth-card h1 { margin: 0 0 8px; font-size: clamp(24px, 3vw, 32px); line-height: 1.15; letter-spacing: -.045em; font-weight: 620; }
+.auth-card > p { font-size: 14px; }
+.auth-aside { display: grid; place-items: center; padding: 48px; color: #f4f3fc; background: #12131e; border-left: 1px solid #262637; overflow: hidden; }
+.access-preview { position: relative; display: grid; width: min(100%, 456px); gap: 55px; justify-items: center; }
+.access-preview-grid { position: absolute; inset: -100px -130px -110px; opacity: .32; background-image: linear-gradient(#32334a 1px, transparent 1px), linear-gradient(90deg, #32334a 1px, transparent 1px); background-size: 40px 40px; mask-image: radial-gradient(ellipse, black 8%, transparent 69%); pointer-events: none; }
+.access-preview-panel { position: relative; width: min(100%, 338px); border: 1px solid #34344a; background: #1b1c2c; border-radius: 12px; }
+.access-preview-heading { margin: 0; padding: 14px 16px; font-size: 11px; color: #a7a8bc; font-weight: 600; letter-spacing: .055em; text-transform: uppercase; }
+.access-preview-step { display: grid; align-items: center; grid-template-columns: 18px 1fr auto; gap: 12px; padding: 13px 16px; font-size: 13px; border-top: 1px solid #303147; color: #ededfb; }
+.access-preview-step svg { color: #a6a4ff; }
+.access-preview-step span:last-child { color: #aaaac0; font-size: 12px; }
+.access-preview-last svg { color: #6ee7a1; }
+.access-preview-copy { position: relative; text-align: center; }
+.access-preview-copy h2 { margin: 0 0 9px; font-size: clamp(20px, 2.7vw, 29px); font-weight: 630; letter-spacing: -.045em; }
+.access-preview-copy p { margin: 0; color: #b6b6ce; font-size: 14px; }
+.access-form { display: grid; gap: 16px; margin-top: 28px; }
+.access-field { display: grid; gap: 7px; font-size: 13px; font-weight: 540; }
+.access-field > input, .access-password > input { width: 100%; min-height: 41px; }
+.access-password { position: relative; }
+.access-password > input { padding-right: 44px; }
+.access-password-button { position: absolute; inset: 2px 3px 2px auto; width: 36px; display: grid; place-items: center; color: inherit; opacity: .7; background: transparent; border-radius: 5px; }
+.access-password-button:hover, .access-password-button:focus-visible { opacity: 1; }
+.access-field-error, .access-form-error { color: var(--danger, #ef4444); font-size: 13px; font-weight: 450; }
+.access-form-error { border: 1px solid color-mix(in srgb, var(--danger, #ef4444) 45%, transparent); border-radius: 7px; padding: 10px 12px; }
+.access-password-hint, .access-form > .access-field-error { margin-top: -9px; font-size: 12px; }
+.access-submit { width: 100%; margin-top: 4px; min-height: 42px; gap: 8px; }
+.access-switch { margin-top: 21px; text-align: center; color: var(--muted-foreground, #a1a1aa); }
+.access-switch a { color: inherit; text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
+.access-spin { animation: access-spin .8s linear infinite; }
+@keyframes access-spin { to { transform: rotate(360deg); } }
+@media (max-width: 860px) { .auth-layout { grid-template-columns: 1fr; } .auth-aside { display: none; } }
+@media (max-width: 480px) { .auth-main { padding-inline: 22px; } .auth-mark { left: 22px; } }
+@media (prefers-reduced-motion: reduce) { .access-spin { animation: none; } }
