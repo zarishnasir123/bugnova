@@ -91,6 +91,13 @@ class Bug(models.Model):
         blank=True,
         related_name="bugs",
     )
+    regression_of = models.ForeignKey(
+        "self",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="regressions",
+    )
     title = models.CharField(max_length=200)
     description = models.TextField()
     steps_to_reproduce = models.TextField()

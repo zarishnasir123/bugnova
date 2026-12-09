@@ -5,20 +5,30 @@ from django.core.paginator import EmptyPage, Paginator
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_http_methods, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from accounts.authentication import require_access_token
 from config.api import read_json_object
 from projects.models import Project, ProjectMembership, ProjectRole
 from projects.permissions import require_project_member
 
-from .models import Bug
+from .models import Bug, Release
 from .permissions import require_assigned_developer, require_independent_verifier, require_workflow_role
-from .selectors import project_bug, project_bug_comments, project_bugs
+from .selectors import (
+    evaluate_release_readiness,
+    get_project_releases,
+    get_release_details,
+    project_bug,
+    project_bug_comments,
+    project_bugs,
+)
 from .services import (
     BugConflict,
     ReleaseConflict,
+    ReleaseNotReady,
     add_comment,
+    approve_release,
+    change_release_scope,
     create_release,
     reassign_bug,
     reopen_bug,
@@ -38,11 +48,13 @@ from .validators import (
     validate_fix_submission,
     validate_fix_verification,
     validate_release_creation,
+    validate_release_filters,
     validate_reopen,
+    validate_target_release,
     validate_triage,
 )
 
-BUG_PAGE_SIZE = 20
+PAGE_SIZE = 20
 
 
 def _tracking_errors(view):
@@ -54,10 +66,20 @@ def _tracking_errors(view):
             return JsonResponse({"error": "Project not found."}, status=404)
         except Bug.DoesNotExist:
             return JsonResponse({"error": "Bug not found."}, status=404)
+        except Release.DoesNotExist:
+            return JsonResponse({"error": "Release not found."}, status=404)
         except PermissionDenied as error:
             return JsonResponse({"error": str(error)}, status=403)
         except ValidationError as error:
             return JsonResponse({"errors": error.message_dict}, status=400)
+        except ReleaseNotReady as error:
+            return JsonResponse({
+                "error": {
+                    "code": "RELEASE_NOT_READY",
+                    "message": str(error),
+                    "blockers": error.blockers,
+                },
+            }, status=409)
         except (BugConflict, ReleaseConflict) as error:
             return JsonResponse({"error": str(error)}, status=409)
 
@@ -72,11 +94,18 @@ def _require_lead(user, project_id, message):
 
 
 @csrf_exempt
-@require_POST
+@require_http_methods(["GET", "POST"])
 @never_cache
 @require_access_token
 @_tracking_errors
 def release_collection(request, project_id):
+    if request.method == "GET":
+        require_project_member(request.user, project_id)
+        status, page_number = validate_release_filters(request.GET)
+        return JsonResponse(_page_data(
+            get_project_releases(project_id, status=status), page_number, _release_list_item,
+        ))
+
     _require_lead(request.user, project_id, "Only a project lead can create releases.")
     data, error = read_json_object(request)
     if error is not None:
@@ -93,6 +122,50 @@ def release_collection(request, project_id):
     }, status=201)
 
 
+@require_GET
+@never_cache
+@require_access_token
+@_tracking_errors
+def release_detail(request, project_id, release_id):
+    require_project_member(request.user, project_id)
+    release = get_release_details(project_id, release_id)
+    return JsonResponse({
+        **_release_list_item(release),
+        "project_id": release.project_id,
+        "description": release.description,
+        "created_by_id": release.created_by_id,
+        "created_at": release.created_at,
+        "updated_at": release.updated_at,
+        "released_by_id": release.released_by_id,
+        "released_at": release.released_at,
+    })
+
+
+@require_GET
+@never_cache
+@require_access_token
+@_tracking_errors
+def release_readiness(request, project_id, release_id):
+    require_project_member(request.user, project_id)
+    return JsonResponse(evaluate_release_readiness(get_release_details(project_id, release_id)))
+
+
+@csrf_exempt
+@require_POST
+@never_cache
+@require_access_token
+@_tracking_errors
+def release_approval(request, project_id, release_id):
+    _require_lead(request.user, project_id, "Only a project lead can approve releases.")
+    release = approve_release(actor=request.user, project_id=project_id, release_id=release_id)
+    return JsonResponse({
+        **_release_list_item(release),
+        "released_by_id": release.released_by_id,
+        "released_at": release.released_at,
+        "message": "Release approved successfully",
+    })
+
+
 @csrf_exempt
 @require_http_methods(["GET", "POST"])
 @never_cache
@@ -103,21 +176,17 @@ def bug_collection(request, project_id):
     membership = require_project_member(request.user, project_id)
     if request.method == "GET":
         filters, page_number = validate_bug_filters(request.GET)
-        page = _bug_page(project_bugs(project_id, **filters), page_number)
-        return JsonResponse({
-            "count": page.paginator.count,
-            "page": page.number,
-            "page_size": BUG_PAGE_SIZE,
-            "total_pages": page.paginator.num_pages,
-            "results": [_bug_list_item(bug) for bug in page],
-        })
+        return JsonResponse(_page_data(project_bugs(project_id, **filters), page_number, _bug_list_item))
 
     data, error = read_json_object(request)
     if error is not None:
         return error
 
     bug = report_bug(reporter=request.user, project=membership.project, fields=validate_bug_report(data))
-    return JsonResponse(_bug_data(bug), status=201)
+    payload = _bug_data(bug)
+    if bug.regression_of_id is not None:
+        payload["regression_of_id"] = bug.regression_of_id
+    return JsonResponse(payload, status=201)
 
 
 @csrf_exempt
@@ -168,6 +237,23 @@ def bug_assignment(request, project_id, bug_id):
 
     bug = reassign_bug(lead=request.user, project_id=project_id, bug_id=bug_id, **validate_assignment(data))
     return JsonResponse(_bug_detail(bug))
+
+
+@csrf_exempt
+@require_http_methods(["PATCH"])
+@never_cache
+@require_access_token
+@_tracking_errors
+def bug_target_release(request, project_id, bug_id):
+    _require_lead(request.user, project_id, "Only a project lead can change release scope.")
+    data, error = read_json_object(request)
+    if error is not None:
+        return error
+
+    bug = change_release_scope(
+        actor=request.user, project_id=project_id, bug_id=bug_id, **validate_target_release(data),
+    )
+    return JsonResponse({"id": bug.pk, "project_id": bug.project_id, "target_release_id": bug.target_release_id})
 
 
 @csrf_exempt
@@ -285,11 +371,22 @@ def _comment_data(comment):
     return {"id": comment.pk, "bug_id": comment.bug_id, "author_id": comment.author_id, "body": comment.body}
 
 
-def _bug_page(bugs, number):
+def _page_data(records, number, serialize):
     try:
-        return Paginator(bugs, BUG_PAGE_SIZE).page(number)
+        page = Paginator(records, PAGE_SIZE).page(number)
     except EmptyPage:
         raise ValidationError({"page": "That page contains no results."}) from None
+    return {
+        "count": page.paginator.count,
+        "page": page.number,
+        "page_size": PAGE_SIZE,
+        "total_pages": page.paginator.num_pages,
+        "results": [serialize(record) for record in page],
+    }
+
+
+def _release_list_item(release):
+    return {"id": release.pk, "version": release.version, "status": release.status}
 
 
 def _bug_data(bug):
@@ -325,6 +422,8 @@ def _bug_detail(bug):
         "project_id": bug.project_id,
         "title": bug.title,
         "description": bug.description,
+        "target_release_id": bug.target_release_id,
+        "regression_of_id": bug.regression_of_id,
         "steps_to_reproduce": bug.steps_to_reproduce,
         "expected_result": bug.expected_result,
         "actual_result": bug.actual_result,

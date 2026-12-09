@@ -82,6 +82,8 @@ class BugDetailApiTests(BugDetailTestCase):
             "verified_at": None,
             "verified_attempt": None,
             "verification_notes": "",
+            "target_release_id": None,
+            "regression_of_id": None,
             "created_at": DjangoJSONEncoder().default(self.triaged_bug.created_at),
             "updated_at": DjangoJSONEncoder().default(self.triaged_bug.updated_at),
         })

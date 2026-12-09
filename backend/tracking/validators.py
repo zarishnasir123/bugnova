@@ -2,12 +2,13 @@ import re
 
 from django.core.exceptions import ValidationError
 
-from .models import RELEASE_VERSION_PATTERN, Bug, BugPriority, BugSeverity, BugStatus, Release
+from .models import RELEASE_VERSION_PATTERN, Bug, BugPriority, BugSeverity, BugStatus, Release, ReleaseStatus
 
 REPORT_FIELDS = ("title", "description", "steps_to_reproduce", "expected_result", "actual_result")
 TRIAGE_FIELDS = ("severity", "priority", "assignee_id")
 ASSIGNMENT_FIELDS = ("assignee_id", "reason")
-BUG_FILTERS = ("search", "status", "severity", "priority", "assignee_id", "page")
+BUG_FILTERS = ("search", "status", "severity", "priority", "assignee_id", "target_release_id", "page")
+RELEASE_FILTERS = ("status", "page")
 WORKFLOW_TEXT_LIMIT = 10_000
 
 
@@ -28,12 +29,13 @@ def validate_bug_filters(query):
         elif values[name]:
             filters[name] = values[name]
 
-    if values["assignee_id"]:
-        assignee_id = _positive_int(values["assignee_id"])
-        if assignee_id is None:
-            errors["assignee_id"] = "Enter a positive integer user ID."
-        else:
-            filters["assignee_id"] = assignee_id
+    for field, label in (("assignee_id", "user"), ("target_release_id", "release")):
+        if values[field]:
+            identifier = _positive_int(values[field])
+            if identifier is None:
+                errors[field] = f"Enter a positive integer {label} ID."
+            else:
+                filters[field] = identifier
 
     page = _positive_int(values["page"] or "1")
     if page is None:
@@ -44,16 +46,39 @@ def validate_bug_filters(query):
     return filters, page
 
 
+def validate_release_filters(query):
+    errors = {name: "Unexpected query parameter." for name in sorted(query.keys() - set(RELEASE_FILTERS))}
+    status = query.get("status", "").strip()
+    if status and status not in ReleaseStatus.values:
+        errors["status"] = f"Choose one of: {', '.join(ReleaseStatus.values)}."
+    page = _positive_int(query.get("page", "").strip() or "1")
+    if page is None:
+        errors["page"] = "Enter a positive page number."
+
+    if errors:
+        raise ValidationError(errors)
+    return status or None, page
+
+
 def _positive_int(text):
-    # ASCII digits only, so "-1", "2.5" or "²" are rejected.
+    # Bound the significant digits before parsing an untrusted query string.
     if not (text.isascii() and text.isdecimal()):
         return None
-    number = int(text)
+    significant_digits = text.lstrip("0")
+    if not significant_digits or len(significant_digits) > 19:
+        return None
+    number = int(significant_digits)
     return number if _is_id(number) else None
 
 
 def validate_bug_report(data):
-    return _clean_report_fields(data, REPORT_FIELDS)
+    cleaned = _clean_report_fields(data, REPORT_FIELDS, optional_fields=("regression_of_id",))
+    regression_of_id = data.get("regression_of_id")
+    if regression_of_id is not None:
+        if not _is_id(regression_of_id):
+            raise ValidationError({"regression_of_id": "Enter a positive integer bug ID or null."})
+        cleaned["regression_of_id"] = regression_of_id
+    return cleaned
 
 
 def validate_bug_update(data):
@@ -111,6 +136,19 @@ def validate_release_creation(data):
     if errors:
         raise ValidationError(errors)
     return {"version": version, "description": description}
+
+
+def validate_target_release(data):
+    cleaned, errors = _clean_workflow_fields(data, ("reason",), other_fields=("target_release_id",))
+    target_release_id = data.get("target_release_id")
+    if "target_release_id" not in data:
+        errors["target_release_id"] = "This field is required."
+    elif target_release_id is not None and not _is_id(target_release_id):
+        errors["target_release_id"] = "Enter a positive integer release ID or null."
+
+    if errors:
+        raise ValidationError(errors)
+    return {**cleaned, "target_release_id": target_release_id}
 
 
 def validate_fix_submission(data):
@@ -171,9 +209,10 @@ def _is_id(value):
     return type(value) is int and 0 < value < 2**63
 
 
-def _clean_report_fields(data, fields):
+def _clean_report_fields(data, fields, *, optional_fields=()):
     # Status, reporter and assignment have their own operations, so any other key is rejected.
-    errors = {field: "Unexpected field." for field in sorted(data.keys() - set(REPORT_FIELDS))}
+    accepted_fields = {*REPORT_FIELDS, *optional_fields}
+    errors = {field: "Unexpected field." for field in sorted(data.keys() - accepted_fields)}
     cleaned = {}
     for field in fields:
         message = _text_error(data.get(field), max_length=Bug._meta.get_field(field).max_length)

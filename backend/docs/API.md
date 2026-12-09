@@ -96,9 +96,9 @@ Use a second test account to verify access. A project is absent from the account
 | POST /api/projects/{id}/bugs/{bug_id}/triage/ | Active lead | 200 with the triaged bug |
 | PATCH /api/projects/{id}/bugs/{bug_id}/assignment/ | Active lead | 200 with the reassigned bug |
 
-To report a bug, send all five text fields: `title`, `description`, `steps_to_reproduce`, `expected_result` and `actual_result`. Missing, empty or whitespace-only text returns `400`, and `title` allows up to 200 characters. The server sets `reporter_id` from the access token, `project_id` from the URL and `status` to `NEW`. `assignee_id`, `severity` and `priority` stay `null` until triage; sending them, or `status`, returns `400`. A caller without an active membership in the project receives `404`, even when the body is invalid. The bug and its `BUG_REPORTED` audit event are saved in the same transaction.
+To report a bug, send all five text fields: `title`, `description`, `steps_to_reproduce`, `expected_result` and `actual_result`. Missing, empty or whitespace-only text returns `400`, and `title` allows up to 200 characters. The server sets `reporter_id` from the access token, `project_id` from the URL and `status` to `NEW`. `assignee_id`, `severity` and `priority` stay `null` until triage; sending them, or `status`, returns `400`. A caller without an active membership in the project receives `404`, even when the body is invalid. The bug and its `BUG_REPORTED` audit event are saved in the same transaction. Supply an optional `regression_of_id` when the bug repeats an issue in a released version of the same project.
 
-The bug list returns 20 bugs per page, newest first, with the bug ID breaking ties: `{"count": 42, "page": 1, "page_size": 20, "total_pages": 3, "results": [...]}`. Each result has `id`, `title`, `status`, `severity`, `priority`, `assignee_id`, `assignee_username`, `created_at` and `fix_attempt`; triage fields are `null` until triage. Optional query parameters combine with AND: `search` (case-insensitive match in the title or description), `status`, `severity`, `priority`, `assignee_id` and `page`, for example `GET /api/projects/1/bugs/?status=TRIAGED&severity=CRITICAL&page=1`. An empty value means no filter. An invalid value, an unknown parameter or a page past the last one returns `400`. Bugs of other projects are never included, and a caller without an active membership receives `404`.
+The bug list returns 20 bugs per page, newest first, with the bug ID breaking ties: `{"count": 42, "page": 1, "page_size": 20, "total_pages": 3, "results": [...]}`. Each result has `id`, `title`, `status`, `severity`, `priority`, `assignee_id`, `assignee_username`, `created_at` and `fix_attempt`; triage fields are `null` until triage. Optional query parameters combine with AND: `search` (case-insensitive match in the title or description), `status`, `severity`, `priority`, `assignee_id`, `target_release_id` and `page`, for example `GET /api/projects/1/bugs/?status=TRIAGED&severity=CRITICAL&page=1`. An empty value means no filter. An invalid value, an unknown parameter or a page past the last one returns `400`. Bugs of other projects are never included, and a caller without an active membership receives `404`.
 
 Bug details look up the bug by its ID and the project ID together. A bug of another project returns `404` with `Bug not found.`, exactly like a bug that does not exist. A caller without an active membership receives `404` with `Project not found.`
 
@@ -125,7 +125,7 @@ Start work on a `TRIAGED` bug with an empty request body. `started_at` records w
 
 To verify a fix, send `result` (`PASS` or `FAIL`), the `fix_attempt` you tested and `notes`. A `PASS` records who verified the fix, when, the attempt number and the notes. A `FAIL` keeps the assignee and records the feedback in the audit history. Testing attempt 1 and sending that decision after attempt 2 is submitted returns `409`. If the submitter later becomes QA, verifying their own fix still returns `403`.
 
-Reopen a `CLOSED` bug with `{"reason": "The issue still occurs with multiple products"}`. This clears the current successful verification. If the assignee is no longer an active developer, a lead must provide `assignee_id` for an active developer in the same project. A QA member who includes `assignee_id` receives `403`. An invalid replacement returns `400`, and a missing required replacement returns `409`. Reopening keeps the same fix attempt until the developer submits another fix.
+Reopen a `CLOSED` bug with `{"reason": "The issue still occurs with multiple products"}`. This clears the current successful verification. If the assignee is no longer an active developer, a lead must provide `assignee_id` for an active developer in the same project. A QA member who includes `assignee_id` receives `403`. An invalid replacement returns `400`, and a missing required replacement returns `409`. Reopening keeps the same fix attempt until the developer submits another fix. If the bug is part of a released version, reopening returns `409`.
 
 To add a comment, send `{"body": "Issue reproduced on Chrome and Firefox."}`. The server sets the author from the access token. The list includes `created_at` and orders comments by creation time and ID. A bug with no comments returns `{"count": 0, "comments": []}`.
 
@@ -178,9 +178,22 @@ ORDER BY created_at DESC, id DESC;
 
 The bug row holds the latest submission. Each `FIX_SUBMITTED` audit event keeps its own summary, instructions, attempt number and submitter. `QA_PASSED` and `QA_FAILED` record the decision and feedback for that attempt.
 
-## Create a release
+## Releases and readiness
 
-`POST /api/projects/{id}/releases/` creates a `PLANNED` release. An active project lead sends an access token and an `application/json` body.
+| Method and path | Required membership | Successful response |
+|---|---|---|
+| `POST /api/projects/{id}/releases/` | Active lead | `201` with the new `PLANNED` release |
+| `GET /api/projects/{id}/releases/` | Active member | `200` with one page of release summaries |
+| `GET /api/projects/{id}/releases/{release_id}/` | Active member | `200` with release and approval details |
+| `PATCH /api/projects/{id}/bugs/{bug_id}/target-release/` | Active lead | `200` with the bug ID, project ID and current target |
+| `GET /api/projects/{id}/releases/{release_id}/readiness/` | Active member | `200` with readiness, counts, progress and blockers |
+| `POST /api/projects/{id}/releases/{release_id}/release/` | Active lead | `200` with the approved release |
+
+All six routes use the Bearer access token. Missing or invalid credentials return `401`. Missing membership or a release or bug outside the URL's project returns `404`. An active developer or QA member receives `403` on lead-only operations.
+
+### Create and browse releases
+
+Create a release with an `application/json` body containing a version and an optional description.
 
 ```json
 {
@@ -189,37 +202,118 @@ The bug row holds the latest submission. Each `FIX_SUBMITTED` audit event keeps 
 }
 ```
 
-`version` uses three numbers in `major.minor.patch` format. Each part uses ASCII digits with no leading zeros unless the part is `0`. The trimmed version can be up to 50 characters. `description` is optional, defaults to an empty string and accepts up to 10,000 characters after trimming. The API accepts these two request fields. It determines the project from the URL, the creator from the access token and the initial status from the release workflow.
+Use three ASCII numeric parts in `major.minor.patch` format. A part can be `0` and other parts start with a nonzero digit. The trimmed version can be up to 50 characters. The optional description defaults to an empty string and accepts up to 10,000 characters after trimming. The server sets the project, creator and initial `PLANNED` status. Reusing the version in the same project returns `409`. Different projects can use the same version. The release commits with its `RELEASE_CREATED` audit event.
 
-| Status | Meaning |
-|---|---|
-| `201` | Release created. The JSON response contains `id`, `project_id`, `version`, `status`, `created_by_id` and `released_at`. |
-| `400` | Malformed JSON, unknown field or invalid value. |
-| `401` | A valid Bearer access token is required. |
-| `403` | The caller is an active project member and this action requires the lead role. |
-| `404` | The project is unavailable to the caller. |
-| `409` | The requested version already exists in this project. A different project can use the same version. |
-| `415` | The request must use `application/json`. |
+List requests return `count`, `page`, `page_size`, `total_pages` and `results`. Each result has `id`, `version` and `status`. Pages contain up to 20 results, newest first, with the ID breaking ties. Use `?status=PLANNED&page=1` or `?status=RELEASED` to filter. The detail response includes the description, creator, creation and update times, and the approval actor and time. Approval fields are `null` while planned.
 
-The database enforces one release per project and version. The `released_by` and `released_at` fields are empty for a `PLANNED` release and required for a `RELEASED` release. A bug's optional `target_release_id` records the selected release. An empty target means the bug is in the backlog. The release and its linked `RELEASE_CREATED` audit event commit together.
+### Manage release scope
 
-### Verify release creation in Swagger
+A bug has at most one `target_release_id`. Send the ID of a planned release in the project to add or move a bug. Send `null` to return it to the backlog.
 
-1. Open [Swagger UI](http://127.0.0.1:8000/api/docs/). Log in with the account that leads your test project and paste its access token into **Authorize**.
-2. Expand **Releases**, then open **POST /api/projects/{id}/releases/**. Select **Try it out**, enter your project ID and send the example JSON with a version you have yet to use in that project.
-3. Check the response for `201`, `status: PLANNED`, the expected `created_by_id` and `released_at: null`. Repeat the request for the same project and version and expect `409`.
-4. Authorize as an active developer or QA member of the same project. Send a different valid version and expect `403`.
-
-To verify the records in pgAdmin, use the release ID from the `201` response in these read-only queries.
-
-```sql
-SELECT id, project_id, version, status, created_by_id, released_by_id, released_at
-FROM tracking_release
-WHERE id = 1;
-
-SELECT release_id, actor_id, action, new_values
-FROM tracking_auditevent
-WHERE release_id = 1 AND action = 'RELEASE_CREATED';
+```json
+{
+  "target_release_id": 2,
+  "reason": "Required for the upcoming version"
+}
 ```
 
-The first query shows the planned release and empty approval fields. The second shows the creation event for the same release and lead.
+The trimmed reason must contain text and can be up to 10,000 characters. Sending the current target returns `200` and preserves the existing audit history. An actual change into or out of a released version returns `409`. An unknown or other-project destination returns `404`. Each actual change writes a `RELEASE_SCOPE_CHANGED` event with the old target, new target and reason. The audit event links to the new release for an add or move and to the original release for a removal.
+
+Find bugs selected for a release with `GET /api/projects/{id}/bugs/?target_release_id=2`. This filter combines with the existing status, severity, priority, assignee and search filters. Bugs with no target are in the backlog.
+
+### Readiness and approval
+
+The readiness endpoint computes `total_bugs`, `verified_bugs`, `pending_bugs` and `progress_percentage` from the selected bugs. A bug qualifies when it is `CLOSED`, has valid fix submission and successful verification fields, and its latest `fix_attempt` equals `verified_attempt`. The submitter and verifier must be different people. Progress is `verified_bugs / total_bugs ? 100`, rounded to two decimals, with zero progress for empty scope.
+
+`can_release` is true when a planned release has at least one selected bug and every selected bug qualifies. A released version reports `readiness: RELEASED`, `can_release: false` and an empty blocker list.
+
+| Blocker code | Meaning |
+|---|---|
+| `EMPTY_RELEASE` | No bugs are selected. The blocker has `bug_id: null`. |
+| `BUG_NOT_TRIAGED` | The bug is `NEW`. |
+| `WORK_NOT_STARTED` | The bug is `TRIAGED`. |
+| `BUG_IN_PROGRESS` | The bug is `IN_PROGRESS`. |
+| `AWAITING_QA` | The bug is `READY_FOR_QA`. |
+| `INVALID_VERIFICATION` | A closed bug lacks valid independent verification of its latest submitted fix. |
+
+Approval takes no request body. It locks the project, checks the lead's current membership and computes readiness again. A blocked release returns `409` with `error.code: RELEASE_NOT_READY` and the current blockers. A repeat approval also returns `409`. Successful approval sets `RELEASED`, `released_by_id` and `released_at`, and commits the `RELEASE_APPROVED` event with those changes.
+
+When approval and reopening compete, the project lock gives them an order. If reopening commits first, approval sees the unverified bug and returns `409`. If approval commits first, reopening returns `409` and the bug stays closed. Released scope and bug workflow, fix and verification fields are frozen. Released bugs can still receive comments. To track a regression after approval, report a new bug with `regression_of_id` set to the original released bug in the same project. Invalid originals return a field error under `regression_of_id`. The new bug starts as `NEW` in the backlog and the detail response shows both its original bug ID and its current target release.
+
+### Verify the release workflow in Swagger
+
+1. Open [Swagger UI](http://127.0.0.1:8000/api/docs/) and authorize as the test project's lead. Create a new version and save the release ID from the `201` response. List planned releases and open its details. Confirm that both approval fields are null.
+2. Check readiness before assigning a bug. Expect `BLOCKED` with `EMPTY_RELEASE`. Assign an unfinished bug using **Change a bug's target release**. Check its blocker and try approval. Expect `409` with `RELEASE_NOT_READY`.
+3. Complete the developer and QA workflow and verify the latest fix attempt. Check readiness as a project member. The release should become `READY` when every selected bug is verified. As lead, approve it and confirm `RELEASED`, the actor and the timestamp.
+4. Try moving a released bug to the backlog, reopening it and approving the release again. Each returns `409`. Report a regression with `regression_of_id` and verify the new bug details.
+
+### Run the release lifecycle with cURL
+
+Use your test project and bug IDs and an access token obtained from local login. Swap in the release ID returned by the first request.
+
+```powershell
+$projectUrl = "http://127.0.0.1:8000/api/projects/1"
+$bugId = 101
+$headers = "Authorization: Bearer $leadToken"
+$body = @{ version = "1.1.0"; description = "Shopping cart fixes" } | ConvertTo-Json -Compress
+$body | curl.exe -i -X POST "$projectUrl/releases/" -H $headers -H "Content-Type: application/json" --data-binary '@-'
+
+$releaseId = 1
+curl.exe -i "$projectUrl/releases/?status=PLANNED&page=1" -H $headers
+curl.exe -i "$projectUrl/releases/$releaseId/" -H $headers
+$body = @{ target_release_id = $releaseId; reason = "Required for this version" } | ConvertTo-Json -Compress
+$body | curl.exe -i -X PATCH "$projectUrl/bugs/$bugId/target-release/" -H $headers -H "Content-Type: application/json" --data-binary '@-'
+curl.exe -i "$projectUrl/bugs/?target_release_id=$releaseId" -H $headers
+curl.exe -i "$projectUrl/releases/$releaseId/readiness/" -H $headers
+curl.exe -i -X POST "$projectUrl/releases/$releaseId/release/" -H $headers
+```
+
+For an unfinished bug, the last request returns `409`. Rerun readiness and approval after QA verifies the latest attempt.
+
+### Inspect releases in pgAdmin
+
+Replace the sample project and release IDs with the IDs from your test. The `FILTER` clause counts verified fixes within the selected rows. The `LEFT JOIN` keeps releases with zero selected bugs in the results.
+
+```sql
+SELECT id, version, status, released_by_id, released_at
+FROM tracking_release
+WHERE project_id = 1
+ORDER BY created_at DESC, id DESC;
+
+SELECT id, title, status, fix_attempt, verified_attempt
+FROM tracking_bug
+WHERE project_id = 1 AND target_release_id = 1
+ORDER BY id;
+
+SELECT
+    COUNT(*) AS total_bugs,
+    COUNT(*) FILTER (
+        WHERE status = 'CLOSED'
+          AND fix_attempt > 0
+          AND fix_submitted_by_id IS NOT NULL
+          AND fix_submitted_at IS NOT NULL
+          AND fix_summary ~ '\S'
+          AND verification_instructions ~ '\S'
+          AND verified_attempt = fix_attempt
+          AND verified_by_id IS NOT NULL
+          AND verified_at IS NOT NULL
+          AND verification_notes ~ '\S'
+          AND verified_by_id <> fix_submitted_by_id
+    ) AS verified_bugs
+FROM tracking_bug
+WHERE project_id = 1 AND target_release_id = 1;
+
+SELECT r.version, r.status, COUNT(b.id) AS total_bugs
+FROM tracking_release AS r
+LEFT JOIN tracking_bug AS b
+    ON b.target_release_id = r.id AND b.project_id = r.project_id
+WHERE r.project_id = 1
+GROUP BY r.id, r.version, r.status
+ORDER BY r.id;
+
+SELECT release_id, bug_id, actor_id, action, previous_values, new_values, reason
+FROM tracking_auditevent
+WHERE project_id = 1
+  AND action IN ('RELEASE_CREATED', 'RELEASE_SCOPE_CHANGED', 'RELEASE_APPROVED')
+ORDER BY created_at, id;
+```
