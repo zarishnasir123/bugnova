@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: BugNova API
   version: 1.0.0
-  description: Account registration, JWT authentication, project and membership management, and service health for BugNova.
+  description: Account registration, JWT authentication, project and membership management, bug tracking, and developer and QA workflows for BugNova.
 servers:
   - url: /
 tags:
@@ -662,6 +662,203 @@ paths:
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
 
+  /api/projects/{id}/bugs/{bug_id}/start/:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/BugId'
+    post:
+      tags: [Bugs]
+      operationId: startBug
+      summary: Start work on an assigned bug
+      description: The assigned active developer moves a TRIAGED bug to IN_PROGRESS. The first work-start timestamp is retained across future assignments.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Work started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugStartResponse'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '403':
+          $ref: '#/components/responses/BugWorkflowForbidden'
+        '404':
+          $ref: '#/components/responses/BugNotFound'
+        '409':
+          $ref: '#/components/responses/BugWorkflowConflict'
+
+  /api/projects/{id}/bugs/{bug_id}/submit-fix/:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/BugId'
+    post:
+      tags: [Bugs]
+      operationId: submitBugFix
+      summary: Submit a fix for QA
+      description: The assigned active developer submits a fix for an IN_PROGRESS bug. The server increments fix_attempt, changes the status to READY_FOR_QA and records the submission in the audit history.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BugSubmitFixRequest'
+      responses:
+        '200':
+          description: The fix is ready for QA.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugSubmitFixResponse'
+        '400':
+          $ref: '#/components/responses/ProjectInvalidRequest'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '403':
+          $ref: '#/components/responses/BugWorkflowForbidden'
+        '404':
+          $ref: '#/components/responses/BugNotFound'
+        '409':
+          $ref: '#/components/responses/BugWorkflowConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/projects/{id}/bugs/{bug_id}/verify/:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/BugId'
+    post:
+      tags: [Bugs]
+      operationId: verifyBugFix
+      summary: Pass or fail the current fix
+      description: An active QA member other than the fix submitter verifies the current READY_FOR_QA attempt. PASS closes the bug. FAIL keeps the same assignee and returns the bug to IN_PROGRESS. The decision and notes are recorded in the audit history.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BugVerifyRequest'
+      responses:
+        '200':
+          description: The QA decision was recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugVerifyResponse'
+        '400':
+          $ref: '#/components/responses/ProjectInvalidRequest'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '403':
+          $ref: '#/components/responses/BugWorkflowForbidden'
+        '404':
+          $ref: '#/components/responses/BugNotFound'
+        '409':
+          description: The bug is not awaiting QA or the submitted fix attempt is stale.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/projects/{id}/bugs/{bug_id}/reopen/:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/BugId'
+    post:
+      tags: [Bugs]
+      operationId: reopenBug
+      summary: Reopen a closed bug
+      description: An active QA member or lead can reopen a CLOSED bug. A lead can provide a replacement DEVELOPER from the same project. Reopening clears the current successful verification, keeps the fix attempt and records the reason in the audit history.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BugReopenRequest'
+      responses:
+        '200':
+          description: The bug is back IN_PROGRESS.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugReopenResponse'
+        '400':
+          $ref: '#/components/responses/ProjectInvalidRequest'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '403':
+          $ref: '#/components/responses/BugWorkflowForbidden'
+        '404':
+          $ref: '#/components/responses/BugNotFound'
+        '409':
+          description: The bug is not CLOSED, or it has no active developer and a lead must provide a replacement.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/projects/{id}/bugs/{bug_id}/comments/:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/BugId'
+    get:
+      tags: [Bugs]
+      operationId: listBugComments
+      summary: List comments on a bug
+      description: Active project members can read comments on bugs within the project.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The bug's comments.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugCommentList'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '404':
+          $ref: '#/components/responses/BugNotFound'
+    post:
+      tags: [Bugs]
+      operationId: addBugComment
+      summary: Add a comment to a bug
+      description: Active project members can comment on bugs within the project. The author is the authenticated user.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BugCommentRequest'
+      responses:
+        '201':
+          description: The comment was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugCommentCreated'
+        '400':
+          $ref: '#/components/responses/ProjectInvalidRequest'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '404':
+          $ref: '#/components/responses/BugNotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
 components:
   parameters:
     ProjectId:
@@ -760,6 +957,20 @@ components:
               summary: Bug does not exist in this project
               value:
                 error: Bug not found.
+
+    BugWorkflowForbidden:
+      description: The caller's project role, assignment or authorship does not allow this action.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    BugWorkflowConflict:
+      description: The bug's current status does not allow this action.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
 
   schemas:
     RegistrationRequest:
@@ -1110,7 +1321,7 @@ components:
     BugListItem:
       type: object
       additionalProperties: false
-      required: [id, title, status, severity, priority, assignee_id, assignee_username, created_at]
+      required: [id, title, status, severity, priority, assignee_id, assignee_username, created_at, fix_attempt]
       properties:
         id:
           type: integer
@@ -1141,6 +1352,9 @@ components:
         created_at:
           type: string
           format: date-time
+        fix_attempt:
+          type: integer
+          minimum: 0
       example:
         id: 102
         title: Login API returns error
@@ -1150,6 +1364,7 @@ components:
         assignee_id: 2
         assignee_username: bilal
         created_at: '2026-12-08T10:15:30.120Z'
+        fix_attempt: 0
 
     BugPage:
       type: object
@@ -1231,10 +1446,205 @@ components:
         assignee_id: 5
         reason: Bilal is unavailable
 
+    BugStartResponse:
+      type: object
+      additionalProperties: false
+      required: [id, status, assignee_id, message]
+      properties:
+        id:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [IN_PROGRESS]
+        assignee_id:
+          type: integer
+          format: int64
+        message:
+          type: string
+          example: Work started successfully
+
+    BugSubmitFixRequest:
+      type: object
+      additionalProperties: false
+      required: [fix_summary, verification_instructions]
+      properties:
+        fix_summary:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          example: Corrected shopping cart persistence logic.
+        verification_instructions:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          example: Add a product to the cart, refresh the page and check that the product remains.
+
+    BugSubmitFixResponse:
+      type: object
+      additionalProperties: false
+      required: [id, status, fix_attempt, fix_submitted_by, message]
+      properties:
+        id:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [READY_FOR_QA]
+        fix_attempt:
+          type: integer
+          minimum: 1
+        fix_submitted_by:
+          type: integer
+          format: int64
+        message:
+          type: string
+          example: Fix submitted for QA verification
+
+    BugVerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [result, fix_attempt, notes]
+      properties:
+        result:
+          type: string
+          enum: [PASS, FAIL]
+        fix_attempt:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: The attempt number returned by the bug detail endpoint for the fix being tested.
+        notes:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          example: The product remains in the cart after refresh.
+
+    BugVerifyResponse:
+      type: object
+      additionalProperties: false
+      required: [id, status, fix_attempt, verified_by, verified_attempt, verification_notes]
+      properties:
+        id:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [CLOSED, IN_PROGRESS]
+        fix_attempt:
+          type: integer
+          minimum: 1
+        verified_by:
+          type: integer
+          format: int64
+          nullable: true
+        verified_attempt:
+          type: integer
+          minimum: 1
+          nullable: true
+        verification_notes:
+          type: string
+          description: Current successful verification notes. A failed decision is saved in the audit history.
+
+    BugReopenRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          example: The issue still occurs when multiple products are added.
+        assignee_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Optional for leads. User ID of an active DEVELOPER in the project. Required when the previous assignee is unavailable.
+
+    BugReopenResponse:
+      type: object
+      additionalProperties: false
+      required: [id, status, assignee_id, fix_attempt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [IN_PROGRESS]
+        assignee_id:
+          type: integer
+          format: int64
+        fix_attempt:
+          type: integer
+          minimum: 1
+
+    BugCommentRequest:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          example: Issue reproduced on Chrome and Firefox.
+
+    BugCommentCreated:
+      type: object
+      additionalProperties: false
+      required: [id, bug_id, author_id, body]
+      properties:
+        id:
+          type: integer
+          format: int64
+        bug_id:
+          type: integer
+          format: int64
+        author_id:
+          type: integer
+          format: int64
+        body:
+          type: string
+
+    BugComment:
+      type: object
+      additionalProperties: false
+      required: [id, bug_id, author_id, body, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        bug_id:
+          type: integer
+          format: int64
+        author_id:
+          type: integer
+          format: int64
+        body:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    BugCommentList:
+      type: object
+      additionalProperties: false
+      required: [count, comments]
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        comments:
+          type: array
+          items:
+            $ref: '#/components/schemas/BugComment'
+
     BugDetail:
       type: object
       additionalProperties: false
-      required: [id, project_id, title, description, steps_to_reproduce, expected_result, actual_result, status, severity, priority, reporter_id, reporter_username, assignee_id, assignee_username, created_at, updated_at]
+      required: [id, project_id, title, description, steps_to_reproduce, expected_result, actual_result, status, severity, priority, reporter_id, reporter_username, assignee_id, assignee_username, created_at, updated_at, started_at, fix_summary, verification_instructions, fix_attempt, fix_submitted_by, fix_submitted_at, verified_by, verified_at, verified_attempt, verification_notes]
       properties:
         id:
           type: integer
@@ -1284,6 +1694,44 @@ components:
         updated_at:
           type: string
           format: date-time
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When work first started.
+        fix_summary:
+          type: string
+        verification_instructions:
+          type: string
+        fix_attempt:
+          type: integer
+          minimum: 0
+          description: Latest submitted attempt. Zero before the first fix.
+        fix_submitted_by:
+          type: integer
+          format: int64
+          nullable: true
+          description: User ID of the developer who submitted the latest fix.
+        fix_submitted_at:
+          type: string
+          format: date-time
+          nullable: true
+        verified_by:
+          type: integer
+          format: int64
+          nullable: true
+          description: User ID of the QA member who passed the current fix.
+        verified_at:
+          type: string
+          format: date-time
+          nullable: true
+        verified_attempt:
+          type: integer
+          minimum: 1
+          nullable: true
+        verification_notes:
+          type: string
+          description: Notes from the current successful QA verification.
       example:
         id: 101
         project_id: 1
@@ -1301,3 +1749,13 @@ components:
         assignee_username: bilal
         created_at: '2026-12-08T10:15:30.120Z'
         updated_at: '2026-12-08T11:02:44.502Z'
+        started_at: null
+        fix_summary: ''
+        verification_instructions: ''
+        fix_attempt: 0
+        fix_submitted_by: null
+        fix_submitted_at: null
+        verified_by: null
+        verified_at: null
+        verified_attempt: null
+        verification_notes: ''

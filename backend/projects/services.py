@@ -95,9 +95,13 @@ def update_team_membership(*, actor, project_id, member_id, changes):
 
 def lock_project_for_lead(actor, project_id):
     # Serialize changes for this project before checking the actor and its last lead.
-    project = Project.objects.select_for_update().get(pk=project_id)
+    project = lock_project(project_id)
     require_project_lead(actor, project_id)
     return project
+
+
+def lock_project(project_id):
+    return Project.objects.select_for_update().get(pk=project_id)
 
 
 def _has_unfinished_bugs(project, user_id):

@@ -72,6 +72,7 @@ class ListBugsApiTests(TestCase):
                     "priority": "URGENT",
                     "assignee_id": self.bilal.pk,
                     "assignee_username": "bilal",
+                    "fix_attempt": 0,
                     "created_at": DjangoJSONEncoder().default(self.triaged_bug.created_at),
                 },
                 {
@@ -82,6 +83,7 @@ class ListBugsApiTests(TestCase):
                     "priority": None,
                     "assignee_id": None,
                     "assignee_username": None,
+                    "fix_attempt": 0,
                     "created_at": DjangoJSONEncoder().default(self.new_bug.created_at),
                 },
             ],

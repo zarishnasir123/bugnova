@@ -98,7 +98,7 @@ Use a second test account to verify access. A project is absent from the account
 
 To report a bug, send all five text fields: `title`, `description`, `steps_to_reproduce`, `expected_result` and `actual_result`. Missing, empty or whitespace-only text returns `400`, and `title` allows up to 200 characters. The server sets `reporter_id` from the access token, `project_id` from the URL and `status` to `NEW`. `assignee_id`, `severity` and `priority` stay `null` until triage; sending them, or `status`, returns `400`. A caller without an active membership in the project receives `404`, even when the body is invalid. The bug and its `BUG_REPORTED` audit event are saved in the same transaction.
 
-The bug list returns 20 bugs per page, newest first, with the bug ID breaking ties: `{"count": 42, "page": 1, "page_size": 20, "total_pages": 3, "results": [...]}`. Each result has `id`, `title`, `status`, `severity`, `priority`, `assignee_id`, `assignee_username` and `created_at`; triage fields are `null` until triage. Optional query parameters combine with AND: `search` (case-insensitive match in the title or description), `status`, `severity`, `priority`, `assignee_id` and `page`, for example `GET /api/projects/1/bugs/?status=TRIAGED&severity=CRITICAL&page=1`. An empty value means no filter. An invalid value, an unknown parameter or a page past the last one returns `400`. Bugs of other projects are never included, and a caller without an active membership receives `404`.
+The bug list returns 20 bugs per page, newest first, with the bug ID breaking ties: `{"count": 42, "page": 1, "page_size": 20, "total_pages": 3, "results": [...]}`. Each result has `id`, `title`, `status`, `severity`, `priority`, `assignee_id`, `assignee_username`, `created_at` and `fix_attempt`; triage fields are `null` until triage. Optional query parameters combine with AND: `search` (case-insensitive match in the title or description), `status`, `severity`, `priority`, `assignee_id` and `page`, for example `GET /api/projects/1/bugs/?status=TRIAGED&severity=CRITICAL&page=1`. An empty value means no filter. An invalid value, an unknown parameter or a page past the last one returns `400`. Bugs of other projects are never included, and a caller without an active membership receives `404`.
 
 Bug details look up the bug by its ID and the project ID together. A bug of another project returns `404` with `Bug not found.`, exactly like a bug that does not exist. A caller without an active membership receives `404` with `Project not found.`
 
@@ -107,3 +107,73 @@ To edit a report, send one or more of the five report fields. Only the reporter 
 To triage, an active lead sends `{"severity": "CRITICAL", "priority": "URGENT", "assignee_id": 2}`. Severity is the impact of the problem and priority is how soon the team fixes it. Severity choices are `CRITICAL`, `HIGH`, `MEDIUM` and `LOW`; priority choices are `URGENT`, `HIGH`, `NORMAL` and `LOW`. The assignee must be an active `DEVELOPER` of the same project, or the request returns `400`. Only a `NEW` bug can be triaged (`409` otherwise). The bug becomes `TRIAGED`, and a `BUG_TRIAGED` audit event is saved in the same transaction. Other members receive `403`, even when the body is also invalid.
 
 To reassign, an active lead sends `{"assignee_id": 5, "reason": "Bilal is unavailable"}`. Only a `TRIAGED` or `IN_PROGRESS` bug can be reassigned, and only to another active `DEVELOPER` of the same project. The current assignee or another status returns `409`. An `IN_PROGRESS` bug returns to `TRIAGED`, so the new developer starts the work again. `reason` is optional and is saved with the `BUG_REASSIGNED` audit event.
+
+## Developer workflow, QA verification and comments
+
+Each route below takes a Bearer access token and uses the trailing slash. A missing or invalid token returns `401`. A bug outside the URL's project or a caller without an active membership returns `404`.
+
+| Method and path | Who can call it | Success |
+|---|---|---|---|
+| `POST /api/projects/{id}/bugs/{bug_id}/start/` | Assigned active developer | `200` and `IN_PROGRESS` |
+| `POST /api/projects/{id}/bugs/{bug_id}/submit-fix/` | Assigned active developer | `200` and `READY_FOR_QA` |
+| `POST /api/projects/{id}/bugs/{bug_id}/verify/` | Active QA member who did not submit the fix | `200` and `CLOSED` for PASS or `IN_PROGRESS` for FAIL |
+| `POST /api/projects/{id}/bugs/{bug_id}/reopen/` | Active QA or lead | `200` and `IN_PROGRESS` |
+| `GET /api/projects/{id}/bugs/{bug_id}/comments/` | Active project member | `200` with `count` and `comments`, oldest first |
+| `POST /api/projects/{id}/bugs/{bug_id}/comments/` | Active project member | `201` with the new comment ID, bug ID, author ID and body |
+
+Start work on a `TRIAGED` bug with an empty request body. `started_at` records when work first started. To submit a fix while `IN_PROGRESS`, send `fix_summary` and `verification_instructions`. Each submission increases `fix_attempt` by one. `GET /api/projects/{id}/bugs/?status=READY_FOR_QA` shows the QA queue. Use the bug detail to read the fix instructions and identify the attempt to test.
+
+To verify a fix, send `result` (`PASS` or `FAIL`), the `fix_attempt` you tested and `notes`. A `PASS` records who verified the fix, when, the attempt number and the notes. A `FAIL` keeps the assignee and records the feedback in the audit history. Testing attempt 1 and sending that decision after attempt 2 is submitted returns `409`. If the submitter later becomes QA, verifying their own fix still returns `403`.
+
+Reopen a `CLOSED` bug with `{"reason": "The issue still occurs with multiple products"}`. This clears the current successful verification. If the assignee is no longer an active developer, a lead must provide `assignee_id` for an active developer in the same project. A QA member who includes `assignee_id` receives `403`. An invalid replacement returns `400`, and a missing required replacement returns `409`. Reopening keeps the same fix attempt until the developer submits another fix.
+
+To add a comment, send `{"body": "Issue reproduced on Chrome and Firefox."}`. The server sets the author from the access token. The list includes `created_at` and orders comments by creation time and ID. A bug with no comments returns `{"count": 0, "comments": []}`.
+
+Required text fields are trimmed, must contain text and accept up to 10,000 characters. Unknown fields and invalid values return `400`. Role or assignment restrictions return `403`. Actions from an incompatible state return `409`. Workflow changes and audit events commit together. The project lock serializes competing writes, and the attempt check catches requests made using older data.
+
+### Verify the workflow in Swagger
+
+1. Create or use a test project with a lead, a developer and a QA member. Report a bug and have the lead triage it and assign it to the developer. Save the project ID and bug ID from the responses.
+2. Log in as the assigned developer and replace the token in **Authorize**. Execute **Start work**. Expect `200` and `IN_PROGRESS`. Execute it again to see `409`.
+3. Execute **Submit a fix** with a summary and test instructions. Expect `200`, `READY_FOR_QA` and `fix_attempt: 1` for a fresh bug. Try **Verify** with the developer token and expect `403`.
+4. Authorize as QA. List bugs with `status=READY_FOR_QA`, then open the bug detail and read the instructions. Verify attempt 1 with `FAIL` and notes. Expect `200` and `IN_PROGRESS`.
+5. Authorize as the developer and submit a second fix. Switch back to QA and send a `PASS` for attempt 1. Expect `409`. Send a `PASS` for attempt 2 and expect `200`, `CLOSED` and `verified_attempt: 2`.
+6. As QA or lead, reopen the bug with a reason. Expect `200` and `IN_PROGRESS`. Retrieve the bug detail and confirm `fix_attempt` is still 2, `verified_by`, `verified_at` and `verified_attempt` are `null`, and `verification_notes` is empty.
+7. Add and list comments as a member. Expect `201` and `200`. Switch to an authenticated user without membership and call the comments URL again. Expect `404`.
+
+### Try the same requests in PowerShell
+
+Use your test project and bug IDs and the access tokens obtained from local login. Replace the sample attempt with the one the detail endpoint returns.
+
+```powershell
+$bugUrl = "http://127.0.0.1:8000/api/projects/1/bugs/101"
+curl.exe -i -X POST "$bugUrl/start/" -H "Authorization: Bearer $developerToken"
+
+$body = @{ fix_summary = "Fixed cart persistence"; verification_instructions = "Add a product and refresh the page" } | ConvertTo-Json -Compress
+$body | curl.exe -i -X POST "$bugUrl/submit-fix/" -H "Authorization: Bearer $developerToken" -H "Content-Type: application/json" --data-binary '@-'
+
+$body = @{ result = "PASS"; fix_attempt = 1; notes = "The product remains after refresh" } | ConvertTo-Json -Compress
+$body | curl.exe -i -X POST "$bugUrl/verify/" -H "Authorization: Bearer $qaToken" -H "Content-Type: application/json" --data-binary '@-'
+```
+
+### Inspect the database in pgAdmin
+
+Run these read-only queries in the Query Tool after trying the workflow. Use your test project's ID.
+
+```sql
+SELECT id, title, status, fix_attempt
+FROM tracking_bug
+WHERE project_id = 1 AND status = 'READY_FOR_QA';
+
+SELECT status, COUNT(*) AS total
+FROM tracking_bug
+WHERE project_id = 1
+GROUP BY status;
+
+SELECT action, actor_id, previous_values, new_values, reason, created_at
+FROM tracking_auditevent
+WHERE project_id = 1 AND action IN ('FIX_SUBMITTED', 'QA_PASSED', 'QA_FAILED', 'BUG_REOPENED')
+ORDER BY created_at DESC, id DESC;
+```
+
+The bug row holds the latest submission. Each `FIX_SUBMITTED` audit event keeps its own summary, instructions, attempt number and submitter. `QA_PASSED` and `QA_FAILED` record the decision and feedback for that attempt.

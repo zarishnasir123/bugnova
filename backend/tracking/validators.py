@@ -6,6 +6,7 @@ REPORT_FIELDS = ("title", "description", "steps_to_reproduce", "expected_result"
 TRIAGE_FIELDS = ("severity", "priority", "assignee_id")
 ASSIGNMENT_FIELDS = ("assignee_id", "reason")
 BUG_FILTERS = ("search", "status", "severity", "priority", "assignee_id", "page")
+WORKFLOW_TEXT_LIMIT = 10_000
 
 
 def validate_bug_filters(query):
@@ -86,6 +87,60 @@ def validate_assignment(data):
     return {"assignee_id": data["assignee_id"], "reason": reason.strip()}
 
 
+def validate_fix_submission(data):
+    cleaned, errors = _clean_workflow_fields(data, ("fix_summary", "verification_instructions"))
+    if errors:
+        raise ValidationError(errors)
+    return cleaned
+
+
+def validate_fix_verification(data):
+    cleaned, errors = _clean_workflow_fields(data, ("notes",), other_fields=("result", "fix_attempt"))
+    result = data.get("result")
+    if result not in ("PASS", "FAIL"):
+        errors["result"] = "Choose PASS or FAIL."
+
+    attempt = data.get("fix_attempt")
+    if type(attempt) is not int or not 0 < attempt < 2**31:
+        errors["fix_attempt"] = "Enter a positive fix attempt number."
+
+    if errors:
+        raise ValidationError(errors)
+    return {**cleaned, "result": result, "fix_attempt": attempt}
+
+
+def validate_reopen(data):
+    cleaned, errors = _clean_workflow_fields(data, ("reason",), other_fields=("assignee_id",))
+    if "assignee_id" in data:
+        if not _is_id(data["assignee_id"]):
+            errors["assignee_id"] = "Enter a positive integer user ID."
+        else:
+            cleaned["assignee_id"] = data["assignee_id"]
+
+    if errors:
+        raise ValidationError(errors)
+    return cleaned
+
+
+def validate_comment(data):
+    cleaned, errors = _clean_workflow_fields(data, ("body",))
+    if errors:
+        raise ValidationError(errors)
+    return cleaned
+
+
+def _clean_workflow_fields(data, text_fields, *, other_fields=()):
+    errors = {field: "Unexpected field." for field in sorted(data.keys() - {*text_fields, *other_fields})}
+    cleaned = {}
+    for field in text_fields:
+        message = _text_error(data.get(field), max_length=WORKFLOW_TEXT_LIMIT)
+        if message:
+            errors[field] = message
+        else:
+            cleaned[field] = data[field].strip()
+    return cleaned, errors
+
+
 def _is_id(value):
     return type(value) is int and 0 < value < 2**63
 
@@ -95,7 +150,7 @@ def _clean_report_fields(data, fields):
     errors = {field: "Unexpected field." for field in sorted(data.keys() - set(REPORT_FIELDS))}
     cleaned = {}
     for field in fields:
-        message = _text_error(field, data.get(field))
+        message = _text_error(data.get(field), max_length=Bug._meta.get_field(field).max_length)
         if message:
             errors[field] = message
         else:
@@ -106,14 +161,13 @@ def _clean_report_fields(data, fields):
     return cleaned
 
 
-def _text_error(field, value):
+def _text_error(value, *, max_length):
     if value is None:
         return "This field is required."
     if not isinstance(value, str) or "\x00" in value:
         return "Enter valid text."
     if not value.strip():
         return "This field cannot be blank."
-    max_length = Bug._meta.get_field(field).max_length
     if max_length and len(value.strip()) > max_length:
         return f"Ensure this value has at most {max_length} characters."
     return None

@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 
@@ -177,5 +178,11 @@ class MembershipApiTests(ProjectApiTestCase):
                 self.assertEqual(response.json(), {"error": "Reassign this developer's unfinished bugs first."})
 
         # A CLOSED bug is finished work, so it no longer blocks the change.
-        Bug.objects.filter(pk=bug.pk).update(status=BugStatus.CLOSED)
+        now = timezone.now()
+        Bug.objects.filter(pk=bug.pk).update(
+            status=BugStatus.CLOSED, started_at=now, fix_attempt=1,
+            fix_submitted_by=developer, fix_submitted_at=now, fix_summary="Fixed the cart.",
+            verification_instructions="Add a product to the cart.",
+            verified_by=self.qa, verified_at=now, verified_attempt=1, verification_notes="Cart works.",
+        )
         self.assertEqual(self.request("PATCH", path, actor=self.lead, payload={"is_active": False}).status_code, 200)

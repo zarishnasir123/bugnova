@@ -2,6 +2,7 @@ import json
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.utils import timezone
 
 from accounts.tokens import create_access_token
 from projects.models import ProjectMembership, ProjectRole
@@ -46,9 +47,22 @@ class ReassignBugApiTests(TestCase):
     def make_bug(cls, status):
         if status == BugStatus.NEW:
             return Bug.objects.create(project=cls.project, reporter=cls.sara, **REPORT)
+        workflow = {}
+        now = timezone.now()
+        if status in (BugStatus.READY_FOR_QA, BugStatus.CLOSED):
+            workflow.update(
+                started_at=now, fix_attempt=1, fix_submitted_by=cls.bilal, fix_submitted_at=now,
+                fix_summary="Fixed the login handler.", verification_instructions="Log in again.",
+            )
+        if status == BugStatus.CLOSED:
+            workflow.update(
+                verified_by=cls.sara, verified_at=now, verified_attempt=1,
+                verification_notes="Login succeeded.",
+            )
         return Bug.objects.create(
             project=cls.project,
             reporter=cls.sara,
+            **workflow,
             **REPORT,
             status=status,
             severity=BugSeverity.HIGH,

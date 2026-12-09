@@ -13,13 +13,29 @@ from projects.models import Project, ProjectMembership, ProjectRole
 from projects.permissions import require_project_member
 
 from .models import Bug
-from .selectors import project_bug, project_bugs
-from .services import BugConflict, reassign_bug, report_bug, triage_bug, update_bug_report
+from .permissions import require_assigned_developer, require_independent_verifier, require_workflow_role
+from .selectors import project_bug, project_bug_comments, project_bugs
+from .services import (
+    BugConflict,
+    add_comment,
+    reassign_bug,
+    reopen_bug,
+    report_bug,
+    start_bug,
+    submit_fix,
+    triage_bug,
+    update_bug_report,
+    verify_fix,
+)
 from .validators import (
     validate_assignment,
     validate_bug_filters,
     validate_bug_report,
     validate_bug_update,
+    validate_comment,
+    validate_fix_submission,
+    validate_fix_verification,
+    validate_reopen,
     validate_triage,
 )
 
@@ -129,6 +145,121 @@ def bug_assignment(request, project_id, bug_id):
     return JsonResponse(_bug_detail(bug))
 
 
+@csrf_exempt
+@require_POST
+@never_cache
+@require_access_token
+@_bug_errors
+def bug_start(request, project_id, bug_id):
+    bug = start_bug(actor=request.user, project_id=project_id, bug_id=bug_id)
+    return JsonResponse({
+        "id": bug.pk,
+        "status": bug.status,
+        "assignee_id": bug.assignee_id,
+        "message": "Work started successfully",
+    })
+
+
+@csrf_exempt
+@require_POST
+@never_cache
+@require_access_token
+@_bug_errors
+def bug_submit_fix(request, project_id, bug_id):
+    membership, bug = _workflow_bug(request.user, project_id, bug_id)
+    require_assigned_developer(membership, bug, request.user)
+    data, error = read_json_object(request)
+    if error is not None:
+        return error
+
+    bug = submit_fix(actor=request.user, project_id=project_id, bug_id=bug_id, **validate_fix_submission(data))
+    return JsonResponse({
+        "id": bug.pk,
+        "status": bug.status,
+        "fix_attempt": bug.fix_attempt,
+        "fix_submitted_by": bug.fix_submitted_by_id,
+        "message": "Fix submitted for QA verification",
+    })
+
+
+@csrf_exempt
+@require_POST
+@never_cache
+@require_access_token
+@_bug_errors
+def bug_verify(request, project_id, bug_id):
+    membership, bug = _workflow_bug(request.user, project_id, bug_id)
+    require_workflow_role(membership, ProjectRole.QA)
+    require_independent_verifier(bug, request.user)
+    data, error = read_json_object(request)
+    if error is not None:
+        return error
+
+    bug = verify_fix(actor=request.user, project_id=project_id, bug_id=bug_id, **validate_fix_verification(data))
+    return JsonResponse({
+        "id": bug.pk,
+        "status": bug.status,
+        "fix_attempt": bug.fix_attempt,
+        "verified_by": bug.verified_by_id,
+        "verified_attempt": bug.verified_attempt,
+        "verification_notes": bug.verification_notes,
+    })
+
+
+@csrf_exempt
+@require_POST
+@never_cache
+@require_access_token
+@_bug_errors
+def bug_reopen(request, project_id, bug_id):
+    membership, _ = _workflow_bug(request.user, project_id, bug_id)
+    require_workflow_role(membership, ProjectRole.QA, ProjectRole.LEAD)
+    data, error = read_json_object(request)
+    if error is not None:
+        return error
+
+    bug = reopen_bug(actor=request.user, project_id=project_id, bug_id=bug_id, **validate_reopen(data))
+    return JsonResponse({
+        "id": bug.pk,
+        "status": bug.status,
+        "assignee_id": bug.assignee_id,
+        "fix_attempt": bug.fix_attempt,
+    })
+
+
+@csrf_exempt
+@require_http_methods(["GET", "POST"])
+@never_cache
+@require_access_token
+@_bug_errors
+def bug_comments(request, project_id, bug_id):
+    _workflow_bug(request.user, project_id, bug_id)
+    if request.method == "GET":
+        comments = [
+            {**_comment_data(comment), "created_at": comment.created_at}
+            for comment in project_bug_comments(project_id, bug_id)
+        ]
+        return JsonResponse({"count": len(comments), "comments": comments})
+
+    data, error = read_json_object(request)
+    if error is not None:
+        return error
+
+    comment = add_comment(actor=request.user, project_id=project_id, bug_id=bug_id, **validate_comment(data))
+    return JsonResponse(_comment_data(comment), status=201)
+
+
+def _workflow_bug(actor, project_id, bug_id):
+    # Only members can see the scoped bug. Mutating services repeat the checks under the project lock.
+    membership = require_project_member(actor, project_id)
+    bug = Bug.objects.only("assignee", "fix_submitted_by").get(pk=bug_id, project_id=project_id)
+    return membership, bug
+
+
+def _comment_data(comment):
+    return {"id": comment.pk, "bug_id": comment.bug_id, "author_id": comment.author_id, "body": comment.body}
+
+
 def _bug_page(bugs, number):
     try:
         return Paginator(bugs, BUG_PAGE_SIZE).page(number)
@@ -154,6 +285,7 @@ def _bug_list_item(bug):
         "id": bug.pk,
         "title": bug.title,
         "status": bug.status,
+        "fix_attempt": bug.fix_attempt,
         "severity": bug.severity or None,
         "priority": bug.priority or None,
         "assignee_id": bug.assignee_id,
@@ -180,4 +312,14 @@ def _bug_detail(bug):
         "assignee_username": bug.assignee.username if bug.assignee else None,
         "created_at": bug.created_at,
         "updated_at": bug.updated_at,
+        "started_at": bug.started_at,
+        "fix_summary": bug.fix_summary,
+        "verification_instructions": bug.verification_instructions,
+        "fix_attempt": bug.fix_attempt,
+        "fix_submitted_by": bug.fix_submitted_by_id,
+        "fix_submitted_at": bug.fix_submitted_at,
+        "verified_by": bug.verified_by_id,
+        "verified_at": bug.verified_at,
+        "verified_attempt": bug.verified_attempt,
+        "verification_notes": bug.verification_notes,
     }

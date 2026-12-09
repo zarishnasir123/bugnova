@@ -1,6 +1,6 @@
 from django.db.models import Q
 
-from .models import Bug
+from .models import Bug, Comment
 
 
 def project_bugs(project_id, *, search=None, status=None, severity=None, priority=None, assignee_id=None):
@@ -23,3 +23,7 @@ def project_bugs(project_id, *, search=None, status=None, severity=None, priorit
 def project_bug(project_id, bug_id):
     # Both IDs in one lookup: a bug of another project is simply "not found".
     return Bug.objects.select_related("reporter", "assignee").get(pk=bug_id, project_id=project_id)
+
+
+def project_bug_comments(project_id, bug_id):
+    return Comment.objects.filter(bug_id=bug_id, bug__project_id=project_id).order_by("created_at", "id")

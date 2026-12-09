@@ -51,6 +51,28 @@ class Bug(models.Model):
     # An empty string means "not triaged yet"; the API shows it as null.
     severity = models.CharField(max_length=10, choices=BugSeverity.choices, blank=True)
     priority = models.CharField(max_length=10, choices=BugPriority.choices, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    fix_summary = models.TextField(blank=True, default="")
+    verification_instructions = models.TextField(blank=True, default="")
+    fix_attempt = models.PositiveIntegerField(default=0)
+    fix_submitted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="submitted_bug_fixes",
+    )
+    fix_submitted_at = models.DateTimeField(null=True, blank=True)
+    verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="verified_bugs",
+    )
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verified_attempt = models.PositiveIntegerField(null=True, blank=True)
+    verification_notes = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -76,7 +98,44 @@ class Bug(models.Model):
                 ),
                 name="tracking_bug_triaged_fields_set",
             ),
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(status__in=[BugStatus.READY_FOR_QA, BugStatus.CLOSED])
+                    | (
+                        models.Q(fix_attempt__gt=0, fix_submitted_by__isnull=False, fix_submitted_at__isnull=False)
+                        & ~models.Q(fix_summary="")
+                        & ~models.Q(verification_instructions="")
+                    )
+                ),
+                name="tracking_bug_reviewable_fix",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(status=BugStatus.CLOSED)
+                    | (
+                        models.Q(
+                            verified_by__isnull=False,
+                            verified_at__isnull=False,
+                            verified_attempt__isnull=False,
+                            verified_attempt=models.F("fix_attempt"),
+                        )
+                        & ~models.Q(verification_notes="")
+                    )
+                ),
+                name="tracking_bug_closed_verification",
+            ),
         ]
+
+
+class Comment(models.Model):
+    bug = models.ForeignKey(Bug, on_delete=models.PROTECT, related_name="comments")
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="bug_comments",
+    )
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
 
 
 class AuditAction(models.TextChoices):
@@ -84,6 +143,11 @@ class AuditAction(models.TextChoices):
     BUG_EDITED = "BUG_EDITED", "Bug edited"
     BUG_TRIAGED = "BUG_TRIAGED", "Bug triaged"
     BUG_REASSIGNED = "BUG_REASSIGNED", "Bug reassigned"
+    WORK_STARTED = "WORK_STARTED", "Work started"
+    FIX_SUBMITTED = "FIX_SUBMITTED", "Fix submitted"
+    QA_PASSED = "QA_PASSED", "QA passed"
+    QA_FAILED = "QA_FAILED", "QA failed"
+    BUG_REOPENED = "BUG_REOPENED", "Bug reopened"
 
 
 class AuditEvent(models.Model):
