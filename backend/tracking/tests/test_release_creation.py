@@ -8,7 +8,7 @@ from django.db.models.deletion import ProtectedError
 from django.test import Client, TestCase, TransactionTestCase, skipUnlessDBFeature
 from django.utils import timezone
 
-from accounts.tokens import create_access_token
+from accounts.test_helpers import issue_access_token
 from projects.models import ProjectMembership, ProjectRole
 from projects.services import add_project_member, create_project
 from tracking.models import AuditAction, AuditEvent, Bug, Release, ReleaseStatus
@@ -18,7 +18,7 @@ RELEASE_PAYLOAD = {"version": "1.1.0", "description": "Shopping cart and login f
 
 
 def authorization_headers(actor):
-    return {"Authorization": f"Bearer {create_access_token(actor)}"} if actor else {}
+    return {"Authorization": f"Bearer {issue_access_token(actor)}"} if actor else {}
 
 
 class CreateReleaseApiTests(TestCase):
@@ -105,7 +105,7 @@ class CreateReleaseApiTests(TestCase):
             with self.subTest(version=invalid):
                 response = self.submit(self.lead, {**RELEASE_PAYLOAD, "version": invalid})
                 self.assertEqual(response.status_code, 400, response.content)
-                self.assertIn("version", response.json()["errors"])
+                self.assertIn("version", response.json()["error"]["details"]["fields"])
         self.assertFalse(Release.objects.exists())
 
         response = self.submit(self.lead, {"version": " 0.10.0 "})
@@ -118,7 +118,7 @@ class CreateReleaseApiTests(TestCase):
             with self.subTest(description_length=len(invalid) if isinstance(invalid, str) else invalid):
                 response = self.submit(self.lead, {**RELEASE_PAYLOAD, "description": invalid})
                 self.assertEqual(response.status_code, 400, response.content)
-                self.assertIn("description", response.json()["errors"])
+                self.assertIn("description", response.json()["error"]["details"]["fields"])
         controlled = {
             "status": ReleaseStatus.RELEASED,
             "created_by_id": self.qa.pk,
@@ -127,7 +127,7 @@ class CreateReleaseApiTests(TestCase):
         }
         response = self.submit(self.lead, {**RELEASE_PAYLOAD, **controlled})
         self.assertEqual(response.status_code, 400, response.content)
-        self.assertEqual(set(response.json()["errors"]), set(controlled))
+        self.assertEqual(set(response.json()["error"]["details"]["fields"]), set(controlled))
         self.assertFalse(Release.objects.exists())
         self.assertFalse(AuditEvent.objects.filter(action=AuditAction.RELEASE_CREATED).exists())
 

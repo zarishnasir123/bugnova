@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError
 from django.test import TestCase
 
-from accounts.tokens import create_access_token
+from accounts.test_helpers import issue_access_token
 from projects.models import ProjectMembership, ProjectRole
 from projects.services import add_project_member, create_project
 from tracking.models import AuditAction, AuditEvent, Bug, BugPriority, BugSeverity, BugStatus
@@ -52,7 +52,7 @@ class TriageBugApiTests(TestCase):
         cls.private_bug = Bug.objects.create(project=other_project, reporter=cls.hamza, **REPORT)
 
     def triage(self, actor, bug, payload, *, project=None):
-        headers = {"Authorization": f"Bearer {create_access_token(actor)}"} if actor else {}
+        headers = {"Authorization": f"Bearer {issue_access_token(actor)}"} if actor else {}
         project_id = project.pk if project else bug.project_id
         return self.client.post(
             f"/api/projects/{project_id}/bugs/{bug.pk}/triage/",
@@ -101,7 +101,7 @@ class TriageBugApiTests(TestCase):
     def test_bug_must_belong_to_this_project(self):
         response = self.triage(self.ahmed, self.private_bug, self.valid_payload(), project=self.project)
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(response.json(), {"error": "Bug not found."})
+        self.assertEqual(response.json()["error"]["message"], "Bug not found.")
 
     def test_only_a_new_bug_can_be_triaged(self):
         response = self.triage(self.ahmed, self.triaged_bug, self.valid_payload())
@@ -120,10 +120,10 @@ class TriageBugApiTests(TestCase):
             with self.subTest(overrides=overrides):
                 response = self.triage(self.ahmed, self.new_bug, self.valid_payload(**overrides))
                 self.assertEqual(response.status_code, 400)
-                self.assertEqual(set(response.json()["errors"]), fields)
+                self.assertEqual(set(response.json()["error"]["details"]["fields"]), fields)
 
         missing = self.triage(self.ahmed, self.new_bug, {"severity": "HIGH"})
-        self.assertEqual(set(missing.json()["errors"]), {"priority", "assignee_id"})
+        self.assertEqual(set(missing.json()["error"]["details"]["fields"]), {"priority", "assignee_id"})
 
     def test_assignee_must_be_an_active_developer_of_this_project(self):
         for name, user_id in (
@@ -136,7 +136,7 @@ class TriageBugApiTests(TestCase):
             with self.subTest(name):
                 response = self.triage(self.ahmed, self.new_bug, self.valid_payload(assignee_id=user_id))
                 self.assertEqual(response.status_code, 400)
-                self.assertEqual(set(response.json()["errors"]), {"assignee_id"})
+                self.assertEqual(set(response.json()["error"]["details"]["fields"]), {"assignee_id"})
 
         self.new_bug.refresh_from_db()
         self.assertEqual(self.new_bug.status, BugStatus.NEW)

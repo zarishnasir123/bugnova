@@ -11,25 +11,42 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 from pathlib import Path
-import os
-from dotenv import load_dotenv
+
+from django.core.exceptions import ImproperlyConfigured
+
+from .environment import load_environment
 
 
-# Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(BASE_DIR.parent / ".env")
-JWT_SIGNING_KEY = os.environ["JWT_SIGNING_KEY"]
+_env = load_environment(BASE_DIR.parent / ".env")
+BUGNOVA_ENV = _env.mode
+SECRET_KEY, JWT_SIGNING_KEY = _env.signing_secrets()
+DEBUG = not _env.production
+ALLOWED_HOSTS = _env.allowed_hosts()
+CSRF_TRUSTED_ORIGINS = sorted(_env.origins("DJANGO_CSRF_TRUSTED_ORIGINS"))
+BUGNOVA_CORS_ALLOWED_ORIGINS = _env.origins("BUGNOVA_CORS_ALLOWED_ORIGINS")
+BUGNOVA_TRUSTED_PROXY_NETWORKS = _env.trusted_proxy_networks()
+BUGNOVA_TRUST_PROXY_PROTO = _env.flag("BUGNOVA_TRUST_PROXY_PROTO")
+if BUGNOVA_TRUST_PROXY_PROTO and not BUGNOVA_TRUSTED_PROXY_NETWORKS:
+    raise ImproperlyConfigured("BUGNOVA_TRUST_PROXY_PROTO requires BUGNOVA_TRUSTED_PROXIES.")
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
+SECURE_PROXY_SSL_HEADER = (
+    ("BUGNOVA_VERIFIED_PROXY_PROTO", "https") if BUGNOVA_TRUST_PROXY_PROTO else None
+)
+SECURE_SSL_REDIRECT = _env.production
+SESSION_COOKIE_SECURE = _env.production
+CSRF_COOKIE_SECURE = _env.production
+SECURE_HSTS_SECONDS = _env.positive_int("DJANGO_HSTS_SECONDS", 3600) if _env.production else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = _env.production and _env.flag("DJANGO_HSTS_INCLUDE_SUBDOMAINS")
+SECURE_HSTS_PRELOAD = _env.production and _env.flag("DJANGO_HSTS_PRELOAD")
+if SECURE_HSTS_PRELOAD and (not SECURE_HSTS_INCLUDE_SUBDOMAINS or SECURE_HSTS_SECONDS < 31536000):
+    raise ImproperlyConfigured("HSTS preload requires includeSubDomains and at least 31536000 seconds.")
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
-
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
-
-ALLOWED_HOSTS = []
+DATA_UPLOAD_MAX_MEMORY_SIZE = _env.positive_int("BUGNOVA_MAX_REQUEST_BYTES", 1048576)
+BUGNOVA_API_RATE_LIMIT = _env.positive_int("BUGNOVA_API_RATE_LIMIT", 600)
+BUGNOVA_API_RATE_WINDOW = _env.positive_int("BUGNOVA_API_RATE_WINDOW", 60)
+BUGNOVA_AUTH_RATE_LIMIT = _env.positive_int("BUGNOVA_AUTH_RATE_LIMIT", 12)
+BUGNOVA_AUTH_RATE_WINDOW = _env.positive_int("BUGNOVA_AUTH_RATE_WINDOW", 60)
 
 
 # Application definition
@@ -44,11 +61,16 @@ INSTALLED_APPS = [
     'accounts',
     'projects',
     'tracking',
+    'ratelimits',
 ]
 
 
 MIDDLEWARE = [
+    'config.middleware.APIResponseMiddleware',
+    'config.environment.TrustedProxyTLSMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'config.cors.APICorsMiddleware',
+    'config.ratelimit.RateLimitMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -84,11 +106,11 @@ AUTH_USER_MODEL = "accounts.User"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.environ["DB_NAME"],
-        "USER": os.environ["DB_USER"],
-        "PASSWORD": os.environ["DB_PASSWORD"],
-        "HOST": os.environ["DB_HOST"],
-        "PORT": os.environ["DB_PORT"],
+        "NAME": _env.required("DB_NAME"),
+        "USER": _env.required("DB_USER"),
+        "PASSWORD": _env.required("DB_PASSWORD", allow_blank=True),
+        "HOST": _env.required("DB_HOST", allow_blank=True),
+        "PORT": _env.required("DB_PORT", allow_blank=True),
     }
 }
 
@@ -128,6 +150,7 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 
 # Email
@@ -135,6 +158,31 @@ STATIC_URL = 'static/'
 
 MAILERS = {
     'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+        'BACKEND': (
+            'django.core.mail.backends.smtp.EmailBackend'
+            if _env.production
+            else 'django.core.mail.backends.console.EmailBackend'
+        ),
+    },
+}
+
+
+# The API middleware emits sanitized request events. Disable Django's raw HTTP
+# loggers because their messages can include untrusted URL and exception text.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "request_json": {"()": "config.middleware.RequestJSONFormatter"},
+    },
+    "handlers": {
+        "request_console": {"class": "logging.StreamHandler", "formatter": "request_json"},
+        "raw_http": {"class": "logging.NullHandler"},
+    },
+    "loggers": {
+        "bugnova.http": {"handlers": ["request_console"], "level": "INFO", "propagate": False},
+        "django.request": {"handlers": ["raw_http"], "propagate": False},
+        "django.server": {"handlers": ["raw_http"], "propagate": False},
+        "django.security": {"handlers": ["raw_http"], "propagate": False},
     },
 }

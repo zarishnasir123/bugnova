@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.core.serializers.json import DjangoJSONEncoder
 from django.test import TestCase
 
-from accounts.tokens import create_access_token
+from accounts.test_helpers import issue_access_token
 from projects.models import ProjectRole
 from projects.services import add_project_member, create_project
 from tracking.models import AuditAction, AuditEvent, Bug, BugPriority, BugSeverity, BugStatus
@@ -47,7 +47,7 @@ class BugDetailTestCase(TestCase):
         cls.private_bug = Bug.objects.create(project=cls.other_project, reporter=cls.hamza, **REPORT)
 
     def call(self, method, actor, project_id, bug_id, payload=None):
-        headers = {"Authorization": f"Bearer {create_access_token(actor)}"} if actor else {}
+        headers = {"Authorization": f"Bearer {issue_access_token(actor)}"} if actor else {}
         return self.client.generic(
             method,
             f"/api/projects/{project_id}/bugs/{bug_id}/",
@@ -92,7 +92,7 @@ class BugDetailApiTests(BugDetailTestCase):
         # Hamza belongs to PRIVATE, but the ECOM bug is not part of PRIVATE.
         response = self.call("GET", self.hamza, self.other_project.pk, self.new_bug.pk)
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(response.json(), {"error": "Bug not found."})
+        self.assertEqual(response.json()["error"]["message"], "Bug not found.")
 
         self.assertEqual(self.call("GET", self.sara, self.project.pk, self.private_bug.pk).status_code, 404)
         self.assertEqual(self.call("GET", self.sara, self.project.pk, self.private_bug.pk + 1000).status_code, 404)
@@ -100,7 +100,7 @@ class BugDetailApiTests(BugDetailTestCase):
     def test_outsiders_and_guests_cannot_read(self):
         response = self.call("GET", self.hamza, self.project.pk, self.new_bug.pk)
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(response.json(), {"error": "Project not found."})
+        self.assertEqual(response.json()["error"]["message"], "Project not found.")
         self.assertEqual(self.call("GET", None, self.project.pk, self.new_bug.pk).status_code, 401)
 
 
@@ -141,7 +141,7 @@ class EditBugReportApiTests(BugDetailTestCase):
     def test_triaged_report_cannot_be_edited(self):
         response = self.call("PATCH", self.sara, self.project.pk, self.triaged_bug.pk, payload={"title": "Changed"})
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json(), {"error": "Only a NEW bug report can be edited."})
+        self.assertEqual(response.json()["error"]["message"], "Only a NEW bug report can be edited.")
         self.triaged_bug.refresh_from_db()
         self.assertEqual(self.triaged_bug.title, REPORT["title"])
 
@@ -151,12 +151,12 @@ class EditBugReportApiTests(BugDetailTestCase):
             "status": "CLOSED", "reporter_id": self.ahmed.pk, "assignee_id": self.bilal.pk, "severity": "HIGH",
         })
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(set(response.json()["errors"]), {"status", "reporter_id", "assignee_id", "severity"})
+        self.assertEqual(set(response.json()["error"]["details"]["fields"]), {"status", "reporter_id", "assignee_id", "severity"})
         self.assertEqual(self.call("PATCH", *target, payload={}).status_code, 400)
 
         blank = self.call("PATCH", *target, payload={"title": "   "})
         self.assertEqual(blank.status_code, 400)
-        self.assertEqual(set(blank.json()["errors"]), {"title"})
+        self.assertEqual(set(blank.json()["error"]["details"]["fields"]), {"title"})
 
         self.new_bug.refresh_from_db()
         self.assertEqual((self.new_bug.status, self.new_bug.title), (BugStatus.NEW, REPORT["title"]))

@@ -1,10 +1,15 @@
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+from django.db.models.functions import Upper
+
+
+USERNAME_CASE_CONSTRAINT = "accounts_user_username_ci_unique"
 
 
 class User(AbstractUser):
-    pass
+    class Meta(AbstractUser.Meta):
+        constraints = [models.UniqueConstraint(Upper("username"), name=USERNAME_CASE_CONSTRAINT)]
 
 
 class RefreshSession(models.Model):

@@ -221,7 +221,7 @@ class ReleaseWorkflowApiTests(TestCase):
         self.assertEqual(foreign.json()["results"], [])
         invalid = self.request("get", "bugs/?target_release_id=none", self.qa)
         self.assertEqual(invalid.status_code, 400, invalid.content)
-        self.assertIn("target_release_id", invalid.json()["errors"])
+        self.assertIn("target_release_id", invalid.json()["error"]["details"]["fields"])
 
     def test_released_scope_and_bug_stay_frozen_while_comments_remain_available(self):
         for bug, target in (
@@ -275,7 +275,7 @@ class ReleaseWorkflowApiTests(TestCase):
             with self.subTest(reference=reference):
                 invalid = self.request("post", path, self.qa, {**payload, "regression_of_id": reference})
                 self.assertEqual(invalid.status_code, 400, invalid.content)
-                self.assertIn("regression_of_id", invalid.json()["errors"])
+                self.assertIn("regression_of_id", invalid.json()["error"]["details"]["fields"])
         self.assertEqual(Bug.objects.count(), count)
 
     def test_readiness_counts_only_selected_current_independently_verified_fixes(self):
@@ -315,7 +315,7 @@ class ReleaseWorkflowApiTests(TestCase):
         blocked = self.approve(self.lead, self.release)
         self.assertEqual(blocked.status_code, 409, blocked.content)
         self.assertEqual(blocked.json()["error"]["code"], "RELEASE_NOT_READY")
-        self.assertEqual(blocked.json()["error"]["blockers"], empty["blockers"])
+        self.assertEqual(blocked.json()["error"]["details"]["blockers"], empty["blockers"])
         self.release.refresh_from_db()
         self.assertEqual(self.release.status, ReleaseStatus.PLANNED)
         self.assertFalse(self.approval_events(self.release).exists())
@@ -328,7 +328,7 @@ class ReleaseWorkflowApiTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         blocked = self.approve(self.lead, self.release)
         self.assertEqual(blocked.status_code, 409, blocked.content)
-        self.assertEqual(blocked.json()["error"]["blockers"][0]["code"], "BUG_IN_PROGRESS")
+        self.assertEqual(blocked.json()["error"]["details"]["blockers"][0]["code"], "BUG_IN_PROGRESS")
 
         submission = self.request("post", f"{path}submit-fix/", self.developer, FIX)
         self.assertEqual(submission.status_code, 200, submission.content)

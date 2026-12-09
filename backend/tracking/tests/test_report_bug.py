@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError
 from django.test import TestCase
 
-from accounts.tokens import create_access_token
+from accounts.test_helpers import issue_access_token
 from projects.models import ProjectMembership, ProjectRole
 from projects.services import add_project_member, create_project
 from tracking.models import AuditAction, AuditEvent, Bug, BugStatus
@@ -37,7 +37,7 @@ class ReportBugApiTests(TestCase):
         cls.url = f"/api/projects/{cls.project.pk}/bugs/"
 
     def report(self, actor, payload):
-        headers = {"Authorization": f"Bearer {create_access_token(actor)}"} if actor else {}
+        headers = {"Authorization": f"Bearer {issue_access_token(actor)}"} if actor else {}
         return self.client.post(self.url, json.dumps(payload), content_type="application/json", headers=headers)
 
     def test_lead_developer_and_qa_can_report(self):
@@ -65,17 +65,17 @@ class ReportBugApiTests(TestCase):
     def test_all_five_text_fields_are_required_and_cannot_be_blank(self):
         response = self.report(self.sara, {})
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(set(response.json()["errors"]), set(REPORT))
+        self.assertEqual(set(response.json()["error"]["details"]["fields"]), set(REPORT))
 
         for field in REPORT:
             with self.subTest(field=field):
                 response = self.report(self.sara, {**REPORT, field: "   "})
                 self.assertEqual(response.status_code, 400)
-                self.assertEqual(set(response.json()["errors"]), {field})
+                self.assertEqual(set(response.json()["error"]["details"]["fields"]), {field})
 
         too_long = self.report(self.sara, {**REPORT, "title": "x" * 201})
         self.assertEqual(too_long.status_code, 400)
-        self.assertEqual(set(too_long.json()["errors"]), {"title"})
+        self.assertEqual(set(too_long.json()["error"]["details"]["fields"]), {"title"})
         self.assertFalse(Bug.objects.exists())
 
     def test_client_cannot_set_server_controlled_fields(self):
@@ -89,7 +89,7 @@ class ReportBugApiTests(TestCase):
         })
         self.assertEqual(response.status_code, 400)
         self.assertEqual(
-            set(response.json()["errors"]), {"reporter_id", "assignee_id", "severity", "priority", "status"},
+            set(response.json()["error"]["details"]["fields"]), {"reporter_id", "assignee_id", "severity", "priority", "status"},
         )
         self.assertFalse(Bug.objects.exists())
 

@@ -3,7 +3,7 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.test import TestCase
 from django.utils import timezone
 
-from accounts.tokens import create_access_token
+from accounts.test_helpers import issue_access_token
 from projects.models import ProjectMembership, ProjectRole
 from projects.services import add_project_member, create_project
 from tracking.models import Bug, BugPriority, BugSeverity, BugStatus
@@ -49,7 +49,7 @@ class ListBugsApiTests(TestCase):
         Bug.objects.create(project=other_project, reporter=cls.hamza, **bug_fields("Private login bug"))
 
     def list_bugs(self, actor, query="", project=None):
-        headers = {"Authorization": f"Bearer {create_access_token(actor)}"} if actor else {}
+        headers = {"Authorization": f"Bearer {issue_access_token(actor)}"} if actor else {}
         return self.client.get(f"/api/projects/{(project or self.project).pk}/bugs/{query}", headers=headers)
 
     def ids(self, response):
@@ -161,9 +161,10 @@ class ListBugsApiTests(TestCase):
             with self.subTest(query=query):
                 response = self.list_bugs(self.sara, query)
                 self.assertEqual(response.status_code, 400)
-                self.assertEqual(set(response.json()["errors"]), {field})
+                self.assertEqual(set(response.json()["error"]["details"]["fields"]), {field})
 
     def test_query_count_does_not_grow_with_bugs(self):
-        # Token user + membership + COUNT(*) + one page of bugs with the assignee joined in.
-        with self.assertNumQueries(4):
-            self.list_bugs(self.sara)
+        headers = {"Authorization": f"Bearer {issue_access_token(self.sara)}"}
+        # Throttle, token session, membership, count and one joined page query.
+        with self.assertNumQueries(5):
+            self.client.get(f"/api/projects/{self.project.pk}/bugs/", headers=headers)

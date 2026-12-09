@@ -9,7 +9,7 @@ from django.db import IntegrityError, connections, transaction
 from django.test import Client, TestCase, TransactionTestCase, skipUnlessDBFeature
 from django.utils import timezone
 
-from accounts.tokens import create_access_token
+from accounts.test_helpers import issue_access_token
 from projects.models import ProjectMembership, ProjectRole
 from projects.services import add_project_member, create_project
 from tracking.models import AuditAction, AuditEvent, Bug, BugPriority, BugSeverity, BugStatus, Comment
@@ -32,7 +32,7 @@ REOPEN = {"reason": "The cart clears when it contains two products."}
 
 
 def headers_for(actor):
-    return {"Authorization": f"Bearer {create_access_token(actor)}"} if actor else {}
+    return {"Authorization": f"Bearer {issue_access_token(actor)}"} if actor else {}
 
 
 def make_triaged_bug(project, reporter, assignee):
@@ -160,7 +160,7 @@ class BugWorkflowApiTests(TestCase):
         ):
             with self.subTest(field=field):
                 response = self.assert_rejected_without_writes(400, "POST", self.developer, "submit-fix", invalid)
-                self.assertIn(field, response.json()["errors"])
+                self.assertIn(field, response.json()["error"]["details"]["fields"])
         self.set_membership(self.developer, is_active=False)
         self.assert_rejected_without_writes(404, "POST", self.developer, "submit-fix", FIX)
         self.set_membership(self.developer, is_active=True)
@@ -213,7 +213,7 @@ class BugWorkflowApiTests(TestCase):
         ):
             with self.subTest(field=field):
                 response = self.assert_rejected_without_writes(400, "POST", self.qa, "verify", invalid)
-                self.assertIn(field, response.json()["errors"])
+                self.assertIn(field, response.json()["error"]["details"]["fields"])
 
     def test_fail_resubmit_stale_request_and_pass_preserve_both_fixes(self):
         self.start()

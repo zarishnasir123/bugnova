@@ -22,13 +22,13 @@ class ProjectApiTests(ProjectApiTestCase):
             "name": "Spoofed", "key": "SPOOFED", "created_by": self.lead.pk, "my_role": "QA",
         })
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(set(response.json()["errors"]), {"created_by", "my_role"})
+        self.assertEqual(set(response.json()["error"]["details"]["fields"]), {"created_by", "my_role"})
         self.assertFalse(Project.objects.filter(key="SPOOFED").exists())
 
     def test_create_validates_name_and_key(self):
         response = self.request("POST", "/api/projects/", actor=self.qa, payload={"name": " ", "key": ""})
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(set(response.json()["errors"]), {"name", "key"})
+        self.assertEqual(set(response.json()["error"]["details"]["fields"]), {"name", "key"})
 
     def test_duplicate_key_returns_conflict_after_normalization(self):
         response = self.request(
@@ -76,4 +76,7 @@ class ProjectApiTests(ProjectApiTestCase):
 
         self.assertEqual(private.status_code, 404)
         self.assertEqual(missing.status_code, 404)
-        self.assertEqual(private.content, missing.content)
+        self.assertEqual(private.json()["error"], missing.json()["error"])
+        self.assertNotEqual(private.json()["request_id"], missing.json()["request_id"])
+        self.assertEqual(private.json()["request_id"], private.headers["X-Request-ID"])
+        self.assertEqual(missing.json()["request_id"], missing.headers["X-Request-ID"])

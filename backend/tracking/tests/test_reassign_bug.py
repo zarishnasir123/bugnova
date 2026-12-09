@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 
-from accounts.tokens import create_access_token
+from accounts.test_helpers import issue_access_token
 from projects.models import ProjectMembership, ProjectRole
 from projects.services import add_project_member, create_project
 from tracking.models import AuditAction, AuditEvent, Bug, BugPriority, BugSeverity, BugStatus
@@ -71,7 +71,7 @@ class ReassignBugApiTests(TestCase):
         )
 
     def reassign(self, actor, bug, payload, *, project=None):
-        headers = {"Authorization": f"Bearer {create_access_token(actor)}"} if actor else {}
+        headers = {"Authorization": f"Bearer {issue_access_token(actor)}"} if actor else {}
         project_id = project.pk if project else bug.project_id
         return self.client.patch(
             f"/api/projects/{project_id}/bugs/{bug.pk}/assignment/",
@@ -117,7 +117,7 @@ class ReassignBugApiTests(TestCase):
     def test_same_developer_is_a_conflict(self):
         response = self.reassign(self.ahmed, self.triaged_bug, {"assignee_id": self.bilal.pk})
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json(), {"error": "The bug is already assigned to this developer."})
+        self.assertEqual(response.json()["error"]["message"], "The bug is already assigned to this developer.")
 
     def test_only_an_active_lead_can_reassign(self):
         for actor in (self.bilal, self.sara):
@@ -140,7 +140,7 @@ class ReassignBugApiTests(TestCase):
             with self.subTest(name):
                 response = self.reassign(self.ahmed, self.triaged_bug, {"assignee_id": user_id})
                 self.assertEqual(response.status_code, 400)
-                self.assertEqual(set(response.json()["errors"]), {"assignee_id"})
+                self.assertEqual(set(response.json()["error"]["details"]["fields"]), {"assignee_id"})
 
     def test_body_is_validated(self):
         for payload, fields in (
@@ -151,9 +151,9 @@ class ReassignBugApiTests(TestCase):
             with self.subTest(payload=payload):
                 response = self.reassign(self.ahmed, self.triaged_bug, payload)
                 self.assertEqual(response.status_code, 400)
-                self.assertEqual(set(response.json()["errors"]), fields)
+                self.assertEqual(set(response.json()["error"]["details"]["fields"]), fields)
 
     def test_bug_of_another_project_is_not_found(self):
         response = self.reassign(self.ahmed, self.private_bug, {"assignee_id": self.zain.pk}, project=self.project)
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(response.json(), {"error": "Bug not found."})
+        self.assertEqual(response.json()["error"]["message"], "Bug not found.")

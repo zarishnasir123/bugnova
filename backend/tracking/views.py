@@ -8,7 +8,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from accounts.authentication import require_access_token
-from config.api import read_json_object
+from config.api import api_error, read_json_object, validation_error
 from projects.models import Project, ProjectMembership, ProjectRole
 from projects.permissions import require_project_member
 
@@ -67,25 +67,21 @@ def _tracking_errors(view):
         try:
             return view(*args, **kwargs)
         except (Project.DoesNotExist, ProjectMembership.DoesNotExist):
-            return JsonResponse({"error": "Project not found."}, status=404)
+            return api_error("NOT_FOUND", "Project not found.", status=404)
         except Bug.DoesNotExist:
-            return JsonResponse({"error": "Bug not found."}, status=404)
+            return api_error("NOT_FOUND", "Bug not found.", status=404)
         except Release.DoesNotExist:
-            return JsonResponse({"error": "Release not found."}, status=404)
+            return api_error("NOT_FOUND", "Release not found.", status=404)
         except PermissionDenied as error:
-            return JsonResponse({"error": str(error)}, status=403)
+            return api_error("FORBIDDEN", str(error), status=403)
         except ValidationError as error:
-            return JsonResponse({"errors": error.message_dict}, status=400)
+            return validation_error(error.message_dict)
         except ReleaseNotReady as error:
-            return JsonResponse({
-                "error": {
-                    "code": "RELEASE_NOT_READY",
-                    "message": str(error),
-                    "blockers": error.blockers,
-                },
-            }, status=409)
+            return api_error(
+                "RELEASE_NOT_READY", str(error), status=409, details={"blockers": error.blockers},
+            )
         except (BugConflict, ReleaseConflict) as error:
-            return JsonResponse({"error": str(error)}, status=409)
+            return api_error("CONFLICT", str(error), status=409)
 
     return wrapped
 

@@ -48,9 +48,39 @@ An access token lasts 15 minutes. The refresh session lasts 7 days from login, a
 3. Call **GET /api/auth/me/** with the first access token. Expect `401`. Send the first refresh token to **POST /api/auth/refresh/** and expect `400`.
 4. Authorize with the second login's access token and confirm **GET /api/auth/me/** still returns `200`. Its refresh token can still be exchanged.
 
-Logout uses the refresh token to identify the session, so it can succeed after the access token expires. Access tokens issued before session binding continue to expire on their original schedule. A fresh login gives tokens linked to a revocable session.
+Logout uses the refresh token to identify the session, so it can succeed after the access token expires. Every access token now requires an active, unexpired login session. Sign in again if you were using an older token issued without a session.
 
-The JSON POST endpoints return `415` when the request media type is unsupported. A malformed JSON body or a body with a non-object JSON value returns `400` with an `error` message.
+The JSON endpoints return `415` for an unsupported media type, `413` for an oversized body, and `400` for malformed JSON or invalid fields.
+
+## API errors and request IDs
+
+Read `error.code` for program behavior and `error.message` for display. Field errors use
+`error.details.fields`, a mapping from field names to arrays of messages. Blocked release
+approval uses `error.details.blockers`. Every API error includes a `request_id` that matches the
+server's `X-Request-ID` header and the structured request log.
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "One or more fields are invalid.",
+    "details": {"fields": {"version": ["Enter a version in major.minor.patch format."]}}
+  },
+  "request_id": "32f21dc317e64f2f912d3eb76dd3d5b8"
+}
+```
+
+| Situation | HTTP status | Client handling |
+|---|---:|---|
+| Missing, invalid or expired Bearer session | 401 | Refresh an eligible session or sign in again |
+| Authenticated member lacks the required role | 403 | Show the permission error |
+| Resource is missing or outside the caller's project | 404 | Show the resource as unavailable |
+| Current state blocks the operation | 409 | Reload the affected resource and display the conflict |
+| Request budget exceeded | 429 | Read `Retry-After` and wait that many seconds |
+| Shared rate-limit store unavailable | 503 | Show a temporary service error |
+
+Expected success payloads are unchanged. The security review, environment setup, CORS and browser token
+strategy are covered in [backend hardening](hardening.md).
 
 ## Projects and memberships
 

@@ -7,7 +7,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods
 
 from accounts.authentication import require_access_token
-from config.api import read_json_object
+from config.api import api_error, read_json_object, validation_error
 
 from .models import Project, ProjectMembership
 from .permissions import require_project_lead, require_project_member
@@ -27,13 +27,13 @@ def _project_errors(view):
         try:
             return view(*args, **kwargs)
         except (Project.DoesNotExist, ProjectMembership.DoesNotExist):
-            return JsonResponse({"error": "Project or membership not found."}, status=404)
+            return api_error("NOT_FOUND", "Project or membership not found.", status=404)
         except PermissionDenied as error:
-            return JsonResponse({"error": str(error)}, status=403)
+            return api_error("FORBIDDEN", str(error), status=403)
         except ValidationError as error:
-            return JsonResponse({"errors": error.message_dict}, status=400)
+            return validation_error(error.message_dict)
         except ProjectConflict as error:
-            return JsonResponse({"error": str(error)}, status=409)
+            return api_error("CONFLICT", str(error), status=409)
 
     return wrapped
 
@@ -78,6 +78,7 @@ def member_collection(request, project_id):
         members = team_members(project_id, is_active=is_active)
         return JsonResponse({"members": [_member_data(member) for member in members]})
 
+    require_project_lead(request.user, project_id)
     data, error = read_json_object(request)
     if error is not None:
         return error
@@ -93,6 +94,7 @@ def member_collection(request, project_id):
 @require_access_token
 @_project_errors
 def member_detail(request, project_id, member_id):
+    require_project_lead(request.user, project_id)
     data, error = read_json_object(request)
     if error is not None:
         return error

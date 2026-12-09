@@ -21,6 +21,8 @@ paths:
       operationId: getHealth
       summary: Check API health
       responses:
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: The API is responding.
           content:
@@ -48,6 +50,14 @@ paths:
             schema:
               $ref: '#/components/schemas/RegistrationRequest'
       responses:
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '201':
           description: The new account was saved.
           content:
@@ -59,21 +69,7 @@ paths:
           content:
             application/json:
               schema:
-                oneOf:
-                  - $ref: '#/components/schemas/Error'
-                  - $ref: '#/components/schemas/FieldErrors'
-              examples:
-                invalidJson:
-                  summary: Malformed JSON
-                  value:
-                    error: Invalid JSON.
-                duplicateUsername:
-                  summary: Username already exists
-                  value:
-                    errors:
-                      username:
-                        - message: A user with that username already exists.
-                          code: unique
+                $ref: '#/components/schemas/Error'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
 
@@ -90,6 +86,14 @@ paths:
             schema:
               $ref: '#/components/schemas/LoginRequest'
       responses:
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: The credentials were accepted.
           content:
@@ -102,8 +106,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: Invalid username or password.
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
 
@@ -120,6 +122,14 @@ paths:
             schema:
               $ref: '#/components/schemas/RefreshRequest'
       responses:
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: The refresh token was rotated and a new access token was issued.
           content:
@@ -132,8 +142,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: Invalid or expired refresh token.
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
 
@@ -150,6 +158,14 @@ paths:
             schema:
               $ref: '#/components/schemas/RefreshRequest'
       responses:
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '204':
           description: Logout is complete. The response body is empty.
         '400':
@@ -158,8 +174,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: Refresh token is required.
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
 
@@ -171,6 +185,12 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: The profile for the active account identified by the token.
           content:
@@ -188,9 +208,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: Valid access token required.
-
   /api/projects/:
     post:
       tags: [Projects]
@@ -206,6 +223,14 @@ paths:
             schema:
               $ref: '#/components/schemas/ProjectCreateRequest'
       responses:
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '201':
           description: Project and lead membership were created.
           content:
@@ -231,6 +256,12 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: Projects in which the caller has an active membership.
           content:
@@ -261,6 +292,12 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: Project details for an active member.
           content:
@@ -289,6 +326,12 @@ paths:
             type: boolean
             default: true
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: Team memberships matching the requested active status.
           content:
@@ -323,6 +366,14 @@ paths:
             schema:
               $ref: '#/components/schemas/ProjectMemberRequest'
       responses:
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '201':
           description: A new team membership was created.
           content:
@@ -377,6 +428,14 @@ paths:
             schema:
               $ref: '#/components/schemas/ProjectMembershipUpdate'
       responses:
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: The updated membership.
           content:
@@ -450,6 +509,12 @@ paths:
             minimum: 1
             default: 1
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: One page of matching bugs.
           content:
@@ -461,11 +526,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProjectFieldErrors'
-              example:
-                errors:
-                  status:
-                    - 'Choose one of: NEW, TRIAGED, IN_PROGRESS, READY_FOR_QA, CLOSED.'
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/ProjectUnauthorized'
         '404':
@@ -484,6 +545,14 @@ paths:
             schema:
               $ref: '#/components/schemas/BugReportRequest'
       responses:
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '201':
           description: The bug was reported.
           content:
@@ -511,6 +580,12 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: The full bug.
           content:
@@ -535,6 +610,14 @@ paths:
             schema:
               $ref: '#/components/schemas/BugUpdateRequest'
       responses:
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: The updated bug.
           content:
@@ -551,8 +634,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: Only the reporter or a project lead can edit this bug report.
         '404':
           $ref: '#/components/responses/BugNotFound'
         '409':
@@ -561,8 +642,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: Only a NEW bug report can be edited.
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
 
@@ -584,6 +663,14 @@ paths:
             schema:
               $ref: '#/components/schemas/BugTriageRequest'
       responses:
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: The triaged bug.
           content:
@@ -600,8 +687,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: Only a project lead can triage bugs.
         '404':
           $ref: '#/components/responses/BugNotFound'
         '409':
@@ -610,8 +695,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: Only a NEW bug can be triaged.
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
 
@@ -633,6 +716,14 @@ paths:
             schema:
               $ref: '#/components/schemas/BugAssignmentRequest'
       responses:
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: The reassigned bug.
           content:
@@ -649,8 +740,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: Only a project lead can reassign bugs.
         '404':
           $ref: '#/components/responses/BugNotFound'
         '409':
@@ -659,15 +748,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              examples:
-                wrongStatus:
-                  summary: Bug is NEW, READY_FOR_QA or CLOSED
-                  value:
-                    error: Only a TRIAGED or IN_PROGRESS bug can be reassigned.
-                sameDeveloper:
-                  summary: Bug already belongs to this developer
-                  value:
-                    error: The bug is already assigned to this developer.
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
 
@@ -683,6 +763,12 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: Work started.
           content:
@@ -716,6 +802,14 @@ paths:
             schema:
               $ref: '#/components/schemas/BugSubmitFixRequest'
       responses:
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: The fix is ready for QA.
           content:
@@ -753,6 +847,14 @@ paths:
             schema:
               $ref: '#/components/schemas/BugVerifyRequest'
       responses:
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: The QA decision was recorded.
           content:
@@ -794,6 +896,14 @@ paths:
             schema:
               $ref: '#/components/schemas/BugReopenRequest'
       responses:
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: The bug is back IN_PROGRESS.
           content:
@@ -829,6 +939,12 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: The bug's comments.
           content:
@@ -853,6 +969,14 @@ paths:
             schema:
               $ref: '#/components/schemas/BugCommentRequest'
       responses:
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '201':
           description: The comment was created.
           content:
@@ -885,6 +1009,14 @@ paths:
             schema:
               $ref: '#/components/schemas/ReleaseCreateRequest'
       responses:
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '201':
           description: The planned release was created.
           content:
@@ -933,6 +1065,12 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: One page of releases in this project.
           content:
@@ -944,7 +1082,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProjectFieldErrors'
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/ProjectUnauthorized'
         '404':
@@ -962,6 +1100,12 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: Release details including the creator and approval metadata.
           content:
@@ -1002,6 +1146,14 @@ paths:
                   target_release_id: null
                   reason: Deferred to a future release
       responses:
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: The bug and its current target release.
           content:
@@ -1041,6 +1193,12 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: Current readiness and blockers ordered by bug ID.
           content:
@@ -1064,6 +1222,12 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: The release was approved.
           content:
@@ -1081,9 +1245,7 @@ paths:
           content:
             application/json:
               schema:
-                oneOf:
-                  - $ref: '#/components/schemas/Error'
-                  - $ref: '#/components/schemas/ReleaseNotReadyError'
+                $ref: '#/components/schemas/Error'
 
   /api/projects/{id}/analytics/summary/:
     parameters:
@@ -1096,6 +1258,12 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: Current bug statistics calculated together from the same database snapshot.
           content:
@@ -1128,6 +1296,12 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: Opening balance and daily event counts through the reporting cutoff.
           content:
@@ -1139,7 +1313,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProjectFieldErrors'
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/ProjectUnauthorized'
         '404':
@@ -1156,6 +1330,12 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: Combined statistics for the project's releases.
           content:
@@ -1185,6 +1365,12 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/RateLimiterUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedApiError'
         '200':
           description: One page of project activity metadata.
           content:
@@ -1196,7 +1382,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProjectFieldErrors'
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/ProjectUnauthorized'
         '404':
@@ -1242,14 +1428,46 @@ components:
       description: Paste the access token from the login or refresh response into Swagger's Authorize dialog.
 
   responses:
+    RateLimited:
+      description: The caller exceeded a request budget. Retry after the indicated number of seconds.
+      headers:
+        Retry-After:
+          description: Seconds until the next request window.
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    RequestTooLarge:
+      description: The request body exceeds the configured size limit.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    RateLimiterUnavailable:
+      description: The shared request limiter is temporarily unavailable.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    UnexpectedApiError:
+      description: Other API failure using the same error envelope.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
     ProjectInvalidRequest:
       description: The JSON body or one of its fields is invalid.
       content:
         application/json:
           schema:
-            oneOf:
-              - $ref: '#/components/schemas/Error'
-              - $ref: '#/components/schemas/ProjectFieldErrors'
+            $ref: '#/components/schemas/Error'
 
     ProjectUnauthorized:
       description: A valid Bearer access token is required.
@@ -1290,34 +1508,18 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-          example:
-            error: Send application/json.
-
     BugProjectNotFound:
       description: The project does not exist or the caller has no active membership in it.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-          example:
-            error: Project not found.
-
     BugNotFound:
       description: The caller has no active membership in the project, or the bug does not belong to this project.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-          examples:
-            notMember:
-              summary: Caller is not an active member of the project
-              value:
-                error: Project not found.
-            otherProject:
-              summary: Bug does not exist in this project
-              value:
-                error: Bug not found.
-
     BugWorkflowForbidden:
       description: The caller's project role, assignment or authorship does not allow this action.
       content:
@@ -1568,40 +1770,46 @@ components:
           type: string
           format: date-time
 
-    ProjectFieldErrors:
-      type: object
-      required: [errors]
-      properties:
-        errors:
-          type: object
-          additionalProperties:
-            type: array
-            items:
-              type: string
-
     Error:
       type: object
-      required: [error]
+      required: [error, request_id]
+      additionalProperties: false
       properties:
         error:
-          type: string
-
-    FieldErrors:
-      type: object
-      required: [errors]
-      properties:
-        errors:
           type: object
-          additionalProperties:
-            type: array
-            items:
+          required: [code, message, details]
+          additionalProperties: false
+          properties:
+            code:
+              type: string
+              example: VALIDATION_ERROR
+            message:
+              type: string
+            details:
               type: object
-              required: [message, code]
               properties:
-                message:
-                  type: string
-                code:
-                  type: string
+                fields:
+                  type: object
+                  additionalProperties:
+                    type: array
+                    items:
+                      type: string
+                blockers:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/ReleaseBlocker'
+        request_id:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+          description: Correlates this response with X-Request-ID and the structured request log.
+      example:
+        error:
+          code: VALIDATION_ERROR
+          message: One or more fields are invalid.
+          details:
+            fields:
+              version: [Use a version in major.minor.patch format.]
+        request_id: 32f21dc317e64f2f912d3eb76dd3d5b8
 
     BugStatus:
       type: string
@@ -2397,34 +2605,6 @@ components:
         message:
           type: string
           example: Release approved successfully
-
-    ReleaseNotReadyError:
-      type: object
-      additionalProperties: false
-      required: [error]
-      properties:
-        error:
-          type: object
-          additionalProperties: false
-          required: [code, message, blockers]
-          properties:
-            code:
-              type: string
-              enum: [RELEASE_NOT_READY]
-            message:
-              type: string
-            blockers:
-              type: array
-              items:
-                $ref: '#/components/schemas/ReleaseBlocker'
-      example:
-        error:
-          code: RELEASE_NOT_READY
-          message: Release contains unverified bugs.
-          blockers:
-            - bug_id: 105
-              code: BUG_IN_PROGRESS
-              message: Developer is still working on this bug.
 
     AnalyticsBugCount:
       type: integer

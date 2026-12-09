@@ -81,7 +81,7 @@ class MembershipApiTests(ProjectApiTestCase):
         self.assertEqual(response.json()["role"], "DEVELOPER")
         repeated = self.request("POST", path, actor=self.lead, payload={**payload, "role": "LEAD"})
         self.assertEqual(repeated.status_code, 409)
-        self.assertEqual(repeated.json(), {"error": "User is already an active member of this project."})
+        self.assertEqual(repeated.json()["error"]["message"], "User is already an active member of this project.")
         original.refresh_from_db()
         self.assertEqual(original.role, ProjectRole.DEVELOPER)
 
@@ -114,7 +114,7 @@ class MembershipApiTests(ProjectApiTestCase):
                     "user_id": user_id, "role": role,
                 })
                 self.assertEqual(response.status_code, 400)
-                self.assertIn(field, response.json()["errors"])
+                self.assertIn(field, response.json()["error"]["details"]["fields"])
         self.assertFalse(self.project.memberships.filter(user__in=[inactive, self.outsider]).exists())
 
     def test_patch_is_scoped_and_protects_last_active_lead(self):
@@ -175,7 +175,7 @@ class MembershipApiTests(ProjectApiTestCase):
             with self.subTest(payload=payload):
                 response = self.request("PATCH", path, actor=self.lead, payload=payload)
                 self.assertEqual(response.status_code, 409)
-                self.assertEqual(response.json(), {"error": "Reassign this developer's unfinished bugs first."})
+                self.assertEqual(response.json()["error"]["message"], "Reassign this developer's unfinished bugs first.")
 
         # A CLOSED bug is finished work, so it no longer blocks the change.
         now = timezone.now()

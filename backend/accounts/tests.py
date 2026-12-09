@@ -2,18 +2,21 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from hashlib import sha256
 from threading import Barrier
+from unittest import skipUnless
 from unittest.mock import patch
 
 import jwt
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db import connections
+from django.db import IntegrityError, connection, connections, transaction
 from django.test import Client, TestCase, TransactionTestCase, skipUnlessDBFeature
 from django.urls import reverse
 from django.utils import timezone
 
+from .forms import RegisterForm
 from .models import RefreshSession, RefreshToken
 from .refresh_tokens import create_token_pair
+from .test_helpers import issue_access_token
 from .tokens import create_access_token
 
 
@@ -34,11 +37,68 @@ class RegistrationTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 201)
+        self.assertIn("no-store", response.headers["Cache-Control"])
 
         user = get_user_model().objects.get(username="test_sara")
         self.assertEqual(response.json(), {"id": user.pk, "username": user.username})
         self.assertTrue(user.check_password(password))
         self.assertNotEqual(user.password, password)
+
+
+    def test_database_enforces_case_insensitive_username_uniqueness(self):
+        get_user_model().objects.create_user(username="SignupFixture")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            get_user_model().objects.create_user(username="SIGNUPFIXTURE")
+
+    def test_unrelated_registration_integrity_error_is_not_a_username_conflict(self):
+        client = Client(raise_request_exception=False)
+        with patch.object(RegisterForm, "save", side_effect=IntegrityError("fixture")):
+            response = client.post(
+                reverse("accounts:register"),
+                {
+                    "username": "independent_signup",
+                    "password1": "RegistrationFixture!91_Amber",
+                    "password2": "RegistrationFixture!91_Amber",
+                },
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 500)
+
+
+class ConcurrentRegistrationTests(TransactionTestCase):
+    @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL constraint diagnostics.")
+    def test_case_variant_registration_conflict_returns_a_field_error(self):
+        ready = Barrier(2)
+        save = RegisterForm.save
+
+        def save_together(form):
+            ready.wait(timeout=10)
+            return save(form)
+
+        def register(username):
+            try:
+                return Client().post(
+                    reverse("accounts:register"),
+                    {
+                        "username": username,
+                        "password1": "RegistrationFixture!91_Amber",
+                        "password2": "RegistrationFixture!91_Amber",
+                    },
+                    content_type="application/json",
+                )
+            finally:
+                connections.close_all()
+
+        with patch.object(RegisterForm, "save", autospec=True, side_effect=save_together):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                attempts = [pool.submit(register, username) for username in ("SignupRace", "SIGNUPRACE")]
+                responses = [attempt.result(timeout=15) for attempt in attempts]
+
+        self.assertEqual(sorted(response.status_code for response in responses), [201, 400])
+        self.assertEqual(get_user_model().objects.filter(username__iexact="SignupRace").count(), 1)
+        failure = next(response for response in responses if response.status_code == 400)
+        self.assertIn("username", failure.json()["error"]["details"]["fields"])
 
 
 class LoginTests(TestCase):
@@ -85,7 +145,8 @@ class LoginTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json(), {"error": "Invalid username or password."})
+        self.assertEqual(response.json()["error"]["code"], "INVALID_CREDENTIALS")
+        self.assertEqual(response.json()["error"]["message"], "Invalid username or password.")
 
     def test_login_rejects_malformed_json(self):
         response = self.client.post(
@@ -95,7 +156,7 @@ class LoginTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json(), {"error": "Invalid JSON."})
+        self.assertEqual(response.json()["error"]["message"], "Invalid JSON.")
 
 
 class CurrentUserTests(TestCase):
@@ -110,7 +171,7 @@ class CurrentUserTests(TestCase):
     def test_bearer_token_identifies_profile_even_with_another_session_user(self):
         session_user = get_user_model().objects.create_user(username="session_test_user")
         self.client.force_login(session_user)
-        token = create_access_token(self.user)
+        token = issue_access_token(self.user)
         response = self.client.get(
             reverse("accounts:me"),
             headers={"Authorization": f"Bearer {token}"},
@@ -137,7 +198,7 @@ class CurrentUserTests(TestCase):
     def test_expired_access_token_requires_authentication(self):
         previous_time = timezone.now() - timedelta(minutes=16)
         with patch("accounts.tokens.timezone.now", return_value=previous_time):
-            token = create_access_token(self.user)
+            token = issue_access_token(self.user)
 
         response = self.client.get(
             reverse("accounts:me"),
@@ -147,7 +208,7 @@ class CurrentUserTests(TestCase):
         self.assertEqual(response.status_code, 401)
 
     def test_inactive_user_requires_authentication(self):
-        token = create_access_token(self.user)
+        token = issue_access_token(self.user)
         self.user.is_active = False
         self.user.save(update_fields=["is_active"])
 
@@ -157,6 +218,42 @@ class CurrentUserTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 401)
+
+
+    def test_access_token_requires_a_current_session(self):
+        token = issue_access_token(self.user)
+        RefreshSession.objects.filter(user=self.user).update(expires_at=timezone.now())
+
+        response = self.client.get(reverse("accounts:me"), headers={"Authorization": f"Bearer {token}"})
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()["error"]["code"], "UNAUTHENTICATED")
+
+    def test_session_must_belong_to_the_token_subject(self):
+        other = get_user_model().objects.create_user(username="other_session_owner")
+        session = RefreshSession.objects.create(user=other, expires_at=timezone.now() + timedelta(hours=1))
+        token = create_access_token(self.user, session_id=session.pk)
+
+        response = self.client.get(reverse("accounts:me"), headers={"Authorization": f"Bearer {token}"})
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_signed_token_with_missing_or_invalid_session_claim_is_rejected(self):
+        claims = jwt.decode(issue_access_token(self.user), settings.JWT_SIGNING_KEY, algorithms=["HS256"])
+
+        for session_id in (None, "0", str(2**63), 1, "not-a-session"):
+            with self.subTest(session_id=session_id):
+                invalid_claims = claims.copy()
+                if session_id is None:
+                    del invalid_claims["sid"]
+                else:
+                    invalid_claims["sid"] = session_id
+                token = jwt.encode(invalid_claims, settings.JWT_SIGNING_KEY, algorithm="HS256")
+                response = self.client.get(
+                    reverse("accounts:me"), headers={"Authorization": f"Bearer {token}"},
+                )
+
+                self.assertEqual(response.status_code, 401)
 
 
 class RefreshTests(TestCase):
@@ -232,7 +329,8 @@ class RefreshTests(TestCase):
                     content_type="application/json",
                 )
                 self.assertEqual(response.status_code, 400)
-                self.assertEqual(response.json(), {"error": "Invalid or expired refresh token."})
+                self.assertEqual(response.json()["error"]["code"], "INVALID_REFRESH_TOKEN")
+                self.assertEqual(response.json()["error"]["message"], "Invalid or expired refresh token.")
 
 
 class LogoutTests(TestCase):
@@ -284,7 +382,10 @@ class LogoutTests(TestCase):
     def test_logout_requires_a_refresh_token_in_the_body(self):
         response = self.client.post(reverse("accounts:logout"), {}, content_type="application/json")
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json(), {"error": "Refresh token is required."})
+        self.assertEqual(
+            response.json()["error"]["details"]["fields"]["refresh_token"],
+            ["Refresh token is required."],
+        )
 
 
 class ConcurrentRefreshTests(TransactionTestCase):

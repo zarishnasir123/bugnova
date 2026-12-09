@@ -3,7 +3,7 @@ import json
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
-from accounts.tokens import create_access_token
+from accounts.test_helpers import issue_access_token
 from projects.models import ProjectMembership, ProjectRole
 from projects.services import add_project_member, create_project
 
@@ -35,7 +35,7 @@ class ProjectApiTestCase(TestCase):
         )
 
     def request(self, method, path, *, actor=None, payload=None):
-        headers = {"Authorization": f"Bearer {create_access_token(actor)}"} if actor else {}
+        headers = {"Authorization": f"Bearer {issue_access_token(actor)}"} if actor else {}
         return self.client.generic(
             method, path, data=json.dumps(payload) if payload is not None else "",
             content_type="application/json", headers=headers,

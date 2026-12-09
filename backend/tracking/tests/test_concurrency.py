@@ -70,7 +70,7 @@ class ConcurrentTriageTests(TransactionTestCase):
         self.assertEqual(sorted(response.status_code for response in responses), [200, 409])
         winner = next(response.json() for response in responses if response.status_code == 200)
         loser = next(response.json() for response in responses if response.status_code == 409)
-        self.assertEqual(loser, {"error": "Only a NEW bug can be triaged."})
+        self.assertEqual(loser["error"]["message"], "Only a NEW bug can be triaged.")
 
         bug.refresh_from_db()
         self.assertEqual(bug.status, BugStatus.TRIAGED)

@@ -143,7 +143,7 @@ class ProjectBugTrendsTests(AnalyticsTestCase):
             with self.subTest(query=query):
                 response = self.get(f"analytics/trends/?{query}", self.qa)
                 self.assertEqual(response.status_code, 400, response.content)
-                self.assertIn(field, response.json()["errors"])
+                self.assertIn(field, response.json()["error"]["details"]["fields"])
 
     def test_each_successful_qa_pass_is_counted_and_failed_attempts_do_not_inflate_history(self):
         reported = self.post("bugs/", self.qa, REPORT)
@@ -273,8 +273,9 @@ class RecentActivityTests(AnalyticsTestCase):
             project=self.other_project, actor=self.outsider, action=AuditAction.RELEASE_CREATED,
         )
 
-        with self.assertNumQueries(4):
-            response = self.get("events/", self.developer)
+        headers = headers_for(self.developer)
+        with self.assertNumQueries(5):
+            response = self.client.get(f"/api/projects/{self.project.pk}/events/", headers=headers)
         self.assertEqual(response.status_code, 200, response.content)
         first_page = response.json()
         self.assertEqual({key: value for key, value in first_page.items() if key != "results"}, {
