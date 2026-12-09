@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: BugNova API
   version: 1.0.0
-  description: Account registration, JWT authentication, project and membership management, bug tracking, developer and QA workflows, and release planning for BugNova.
+  description: Account registration, JWT authentication, project and membership management, bug tracking, developer and QA workflows, release planning, and project analytics for BugNova.
 servers:
   - url: /
 tags:
@@ -12,6 +12,7 @@ tags:
   - name: Memberships
   - name: Bugs
   - name: Releases
+  - name: Analytics
 
 paths:
   /api/health/:
@@ -1083,6 +1084,123 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/Error'
                   - $ref: '#/components/schemas/ReleaseNotReadyError'
+
+  /api/projects/{id}/analytics/summary/:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Analytics]
+      operationId: getProjectAnalyticsSummary
+      summary: Get project bug counts and distributions
+      description: Any active project member can view the current bug counts for this project. Open bugs include those awaiting QA. The status distribution includes all bugs and the severity distribution includes only open bugs, with blank severity grouped as UNTRIAGED. Empty categories are returned with a count of zero.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current bug statistics calculated together from the same database snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectAnalyticsSummary'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '404':
+          $ref: '#/components/responses/BugProjectNotFound'
+
+  /api/projects/{id}/analytics/trends/:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Analytics]
+      operationId: getProjectBugTrends
+      summary: Get daily bug activity and open-bug trends
+      description: Any active project member can view audit-derived counts per Asia/Karachi calendar day. The interval includes today up to the as_of timestamp. The series includes days with zero activity. Historical balances depend on the audit events recorded for the project.
+      parameters:
+        - name: days
+          in: query
+          description: Number of calendar days, including today.
+          schema:
+            type: integer
+            default: 30
+            minimum: 1
+            maximum: 90
+          example: 7
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Opening balance and daily event counts through the reporting cutoff.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectBugTrends'
+        '400':
+          description: A query parameter is invalid or unknown.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectFieldErrors'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '404':
+          $ref: '#/components/responses/BugProjectNotFound'
+
+  /api/projects/{id}/analytics/releases/:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Analytics]
+      operationId: getProjectReleaseStatistics
+      summary: Get release statistics and verification progress
+      description: Any active project member can view project-wide release counts and each release's current verification progress. Results are newest first and use the same verification rules as individual release readiness.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Combined statistics for the project's releases.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectReleaseStatistics'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '404':
+          $ref: '#/components/responses/BugProjectNotFound'
+
+  /api/projects/{id}/events/:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Analytics]
+      operationId: listProjectEvents
+      summary: List recent project activity
+      description: Any active project member can read 20 audit events per page. Results are newest first and the event ID breaks ties in creation time.
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: One page of project activity metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectEventPage'
+        '400':
+          description: A query parameter is invalid or unknown, or the page is past the last page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectFieldErrors'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '404':
+          $ref: '#/components/responses/BugProjectNotFound'
 
 components:
   parameters:
@@ -2307,3 +2425,226 @@ components:
             - bug_id: 105
               code: BUG_IN_PROGRESS
               message: Developer is still working on this bug.
+
+    AnalyticsBugCount:
+      type: integer
+      format: int64
+      minimum: 0
+
+    ProjectAnalyticsSummary:
+      type: object
+      additionalProperties: false
+      required: [project_id, summary, status_counts, open_severity_counts]
+      properties:
+        project_id:
+          type: integer
+          format: int64
+          minimum: 1
+        summary:
+          type: object
+          additionalProperties: false
+          required: [total_bugs, open_bugs, closed_bugs, awaiting_qa]
+          properties:
+            total_bugs:
+              $ref: '#/components/schemas/AnalyticsBugCount'
+            open_bugs:
+              $ref: '#/components/schemas/AnalyticsBugCount'
+            closed_bugs:
+              $ref: '#/components/schemas/AnalyticsBugCount'
+            awaiting_qa:
+              $ref: '#/components/schemas/AnalyticsBugCount'
+        status_counts:
+          type: object
+          additionalProperties: false
+          required: [NEW, TRIAGED, IN_PROGRESS, READY_FOR_QA, CLOSED]
+          properties:
+            NEW:
+              $ref: '#/components/schemas/AnalyticsBugCount'
+            TRIAGED:
+              $ref: '#/components/schemas/AnalyticsBugCount'
+            IN_PROGRESS:
+              $ref: '#/components/schemas/AnalyticsBugCount'
+            READY_FOR_QA:
+              $ref: '#/components/schemas/AnalyticsBugCount'
+            CLOSED:
+              $ref: '#/components/schemas/AnalyticsBugCount'
+        open_severity_counts:
+          type: object
+          additionalProperties: false
+          required: [CRITICAL, HIGH, MEDIUM, LOW, UNTRIAGED]
+          properties:
+            CRITICAL:
+              $ref: '#/components/schemas/AnalyticsBugCount'
+            HIGH:
+              $ref: '#/components/schemas/AnalyticsBugCount'
+            MEDIUM:
+              $ref: '#/components/schemas/AnalyticsBugCount'
+            LOW:
+              $ref: '#/components/schemas/AnalyticsBugCount'
+            UNTRIAGED:
+              $ref: '#/components/schemas/AnalyticsBugCount'
+      example:
+        project_id: 1
+        summary:
+          total_bugs: 48
+          open_bugs: 18
+          closed_bugs: 30
+          awaiting_qa: 5
+        status_counts:
+          NEW: 4
+          TRIAGED: 3
+          IN_PROGRESS: 6
+          READY_FOR_QA: 5
+          CLOSED: 30
+        open_severity_counts:
+          CRITICAL: 3
+          HIGH: 4
+          MEDIUM: 5
+          LOW: 2
+          UNTRIAGED: 4
+
+
+    ProjectBugTrends:
+      type: object
+      additionalProperties: false
+      required: [project_id, days, timezone, as_of, opening_open_bugs, series]
+      properties:
+        project_id:
+          type: integer
+          format: int64
+          minimum: 1
+        days:
+          type: integer
+          minimum: 1
+          maximum: 90
+        timezone:
+          type: string
+          enum: [Asia/Karachi]
+        as_of:
+          type: string
+          format: date-time
+          description: Inclusive cutoff for today's recorded activity.
+        opening_open_bugs:
+          type: integer
+          format: int64
+          description: Audit-derived open balance before the first reported day. Incomplete history can produce a negative balance.
+        series:
+          type: array
+          minItems: 1
+          maxItems: 90
+          items:
+            $ref: '#/components/schemas/BugTrendDay'
+
+    BugTrendDay:
+      type: object
+      additionalProperties: false
+      required: [date, reported, reopened, qa_passes, open_bugs]
+      properties:
+        date:
+          type: string
+          format: date
+        reported:
+          $ref: '#/components/schemas/AnalyticsBugCount'
+        reopened:
+          $ref: '#/components/schemas/AnalyticsBugCount'
+        qa_passes:
+          $ref: '#/components/schemas/AnalyticsBugCount'
+        open_bugs:
+          type: integer
+          format: int64
+          description: Closing open balance for this date, or the balance at as_of for today.
+
+    ProjectReleaseStatistics:
+      type: object
+      additionalProperties: false
+      required: [total_releases, planned_releases, released_releases, results]
+      properties:
+        total_releases:
+          $ref: '#/components/schemas/AnalyticsBugCount'
+        planned_releases:
+          $ref: '#/components/schemas/AnalyticsBugCount'
+        released_releases:
+          $ref: '#/components/schemas/AnalyticsBugCount'
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalyticsReleaseItem'
+
+    AnalyticsReleaseItem:
+      type: object
+      additionalProperties: false
+      required: [release_id, version, status, readiness, total_bugs, verified_bugs, progress_percentage]
+      properties:
+        release_id:
+          type: integer
+          format: int64
+          minimum: 1
+        version:
+          type: string
+        status:
+          $ref: '#/components/schemas/ReleaseStatus'
+        readiness:
+          type: string
+          enum: [READY, BLOCKED, RELEASED]
+        total_bugs:
+          $ref: '#/components/schemas/AnalyticsBugCount'
+        verified_bugs:
+          $ref: '#/components/schemas/AnalyticsBugCount'
+        progress_percentage:
+          type: number
+          minimum: 0
+          maximum: 100
+
+    ProjectEventPage:
+      type: object
+      additionalProperties: false
+      required: [count, page, page_size, total_pages, results]
+      properties:
+        count:
+          $ref: '#/components/schemas/AnalyticsBugCount'
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          enum: [20]
+        total_pages:
+          type: integer
+          minimum: 1
+        results:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/ProjectEvent'
+
+    ProjectEvent:
+      type: object
+      additionalProperties: false
+      required: [id, action, actor_id, actor_username, bug_id, release_id, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        action:
+          type: string
+          enum: [BUG_REPORTED, BUG_EDITED, BUG_TRIAGED, BUG_REASSIGNED, WORK_STARTED, FIX_SUBMITTED, QA_PASSED, QA_FAILED, BUG_REOPENED, RELEASE_CREATED, RELEASE_SCOPE_CHANGED, RELEASE_APPROVED]
+        actor_id:
+          type: integer
+          format: int64
+          minimum: 1
+        actor_username:
+          type: string
+        bug_id:
+          type: integer
+          format: int64
+          nullable: true
+          minimum: 1
+        release_id:
+          type: integer
+          format: int64
+          nullable: true
+          minimum: 1
+        created_at:
+          type: string
+          format: date-time

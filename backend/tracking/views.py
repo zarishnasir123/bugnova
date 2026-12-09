@@ -12,6 +12,7 @@ from config.api import read_json_object
 from projects.models import Project, ProjectMembership, ProjectRole
 from projects.permissions import require_project_member
 
+from .analytics import get_bug_trends, get_project_summary, get_release_statistics
 from .models import Bug, Release
 from .permissions import require_assigned_developer, require_independent_verifier, require_workflow_role
 from .selectors import (
@@ -21,6 +22,7 @@ from .selectors import (
     project_bug,
     project_bug_comments,
     project_bugs,
+    project_events,
 )
 from .services import (
     BugConflict,
@@ -45,12 +47,14 @@ from .validators import (
     validate_bug_report,
     validate_bug_update,
     validate_comment,
+    validate_event_page,
     validate_fix_submission,
     validate_fix_verification,
     validate_release_creation,
     validate_release_filters,
     validate_reopen,
     validate_target_release,
+    validate_trend_days,
     validate_triage,
 )
 
@@ -91,6 +95,44 @@ def _require_lead(user, project_id, message):
     membership = require_project_member(user, project_id)
     if membership.role != ProjectRole.LEAD:
         raise PermissionDenied(message)
+
+
+@require_GET
+@never_cache
+@require_access_token
+@_tracking_errors
+def project_summary(request, project_id):
+    require_project_member(request.user, project_id)
+    return JsonResponse(get_project_summary(project_id))
+
+
+@require_GET
+@never_cache
+@require_access_token
+@_tracking_errors
+def project_trends(request, project_id):
+    require_project_member(request.user, project_id)
+    days = validate_trend_days(request.GET)
+    return JsonResponse(get_bug_trends(project_id, days=days))
+
+
+@require_GET
+@never_cache
+@require_access_token
+@_tracking_errors
+def project_release_statistics(request, project_id):
+    require_project_member(request.user, project_id)
+    return JsonResponse(get_release_statistics(project_id))
+
+
+@require_GET
+@never_cache
+@require_access_token
+@_tracking_errors
+def project_event_collection(request, project_id):
+    require_project_member(request.user, project_id)
+    page = validate_event_page(request.GET)
+    return JsonResponse(_page_data(project_events(project_id), page, _audit_event_data))
 
 
 @csrf_exempt
@@ -382,6 +424,18 @@ def _page_data(records, number, serialize):
         "page_size": PAGE_SIZE,
         "total_pages": page.paginator.num_pages,
         "results": [serialize(record) for record in page],
+    }
+
+
+def _audit_event_data(event):
+    return {
+        "id": event.pk,
+        "action": event.action,
+        "actor_id": event.actor_id,
+        "actor_username": event.actor.username,
+        "bug_id": event.bug_id,
+        "release_id": event.release_id,
+        "created_at": event.created_at,
     }
 
 

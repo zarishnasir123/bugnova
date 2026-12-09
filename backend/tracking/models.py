@@ -241,6 +241,9 @@ class AuditEvent(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        indexes = [
+            models.Index(fields=["project", "-created_at", "-id"], name="audit_project_recent_idx"),
+        ]
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(action__in=AuditAction.values),

@@ -60,6 +60,26 @@ def validate_release_filters(query):
     return status or None, page
 
 
+def validate_trend_days(query):
+    errors = {name: "Unexpected query parameter." for name in sorted(query.keys() - {"days"})}
+    days = _positive_int(query.get("days", "30").strip())
+    if days is None or days > 90:
+        errors["days"] = "Enter a whole number from 1 to 90."
+    if errors:
+        raise ValidationError(errors)
+    return days
+
+
+def validate_event_page(query):
+    errors = {name: "Unexpected query parameter." for name in sorted(query.keys() - {"page"})}
+    page = _positive_int(query.get("page", "").strip() or "1")
+    if page is None:
+        errors["page"] = "Enter a positive page number."
+    if errors:
+        raise ValidationError(errors)
+    return page
+
+
 def _positive_int(text):
     # Bound the significant digits before parsing an untrusted query string.
     if not (text.isascii() and text.isdecimal()):

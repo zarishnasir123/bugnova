@@ -5,6 +5,22 @@ from . import views
 app_name = "tracking"
 
 urlpatterns = [
+    path(
+        "projects/<int:project_id>/analytics/summary/",
+        views.project_summary,
+        name="analytics-summary",
+    ),
+    path(
+        "projects/<int:project_id>/analytics/trends/",
+        views.project_trends,
+        name="analytics-trends",
+    ),
+    path(
+        "projects/<int:project_id>/analytics/releases/",
+        views.project_release_statistics,
+        name="analytics-releases",
+    ),
+    path("projects/<int:project_id>/events/", views.project_event_collection, name="project-events"),
     path("projects/<int:project_id>/releases/", views.release_collection, name="release-collection"),
     path("projects/<int:project_id>/releases/<int:release_id>/", views.release_detail, name="release-detail"),
     path(

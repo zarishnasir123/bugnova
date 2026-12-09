@@ -317,3 +317,97 @@ WHERE project_id = 1
   AND action IN ('RELEASE_CREATED', 'RELEASE_SCOPE_CHANGED', 'RELEASE_APPROVED')
 ORDER BY created_at, id;
 ```
+
+## Project analytics summary
+
+`GET /api/projects/{id}/analytics/summary/` gives active project members a read-only snapshot of current counts. Send a Bearer access token. A missing or invalid token returns `401`. A missing project or missing active membership returns `404`.
+
+| Response field | What it counts |
+|---|---|
+| `summary` | Total bugs, open bugs, closed bugs and bugs awaiting QA |
+| `status_counts` | All project bugs grouped into `NEW`, `TRIAGED`, `IN_PROGRESS`, `READY_FOR_QA` and `CLOSED` |
+| `open_severity_counts` | Open bugs grouped into `CRITICAL`, `HIGH`, `MEDIUM`, `LOW` and `UNTRIAGED` |
+
+An open bug has any status other than `CLOSED`. Bugs awaiting QA are therefore included in both `open_bugs` and `awaiting_qa`. An open bug with a blank severity goes in `UNTRIAGED`. All status and severity keys appear for an empty project, each with a count of zero. PostgreSQL calculates all counts in one aggregation query. Authentication and membership checks use separate queries.
+
+### Verify the summary in Swagger
+
+1. Open [Swagger UI](http://127.0.0.1:8000/api/docs/) while the local server is running. Log in as an active project member and paste the access token into **Authorize**.
+2. Expand **Analytics**, then execute **Get project bug counts and distributions** with your project ID. Expect `200`. Confirm that `open_bugs + closed_bugs = total_bugs`, and that the open severity counts sum to `open_bugs`.
+3. For a project where you have an active membership and zero bugs, confirm all counts are zero. Try an account outside the project and expect `404`.
+
+### Compare cURL and pgAdmin
+
+Set `$projectId` to a project you belong to and `$accessToken` to your current access token. The request returns the same counts as Swagger.
+
+```powershell
+$projectId = 1
+curl.exe -i "http://127.0.0.1:8000/api/projects/$projectId/analytics/summary/" -H "Authorization: Bearer $accessToken"
+```
+
+Open the **Query Tool** in pgAdmin on the BugNova database. Set the project ID in the final line to the same value used in the request. All counts come from one SQL statement. Run this while the project data is steady so you can compare it with the API response.
+
+```sql
+SELECT
+    COUNT(*) AS total_bugs,
+    COUNT(*) FILTER (WHERE status <> 'CLOSED') AS open_bugs,
+    COUNT(*) FILTER (WHERE status = 'CLOSED') AS closed_bugs,
+    COUNT(*) FILTER (WHERE status = 'READY_FOR_QA') AS awaiting_qa,
+    COUNT(*) FILTER (WHERE status = 'NEW') AS status_new,
+    COUNT(*) FILTER (WHERE status = 'TRIAGED') AS status_triaged,
+    COUNT(*) FILTER (WHERE status = 'IN_PROGRESS') AS status_in_progress,
+    COUNT(*) FILTER (WHERE status = 'READY_FOR_QA') AS status_ready_for_qa,
+    COUNT(*) FILTER (WHERE status = 'CLOSED') AS status_closed,
+    COUNT(*) FILTER (WHERE status <> 'CLOSED' AND severity = 'CRITICAL') AS open_critical,
+    COUNT(*) FILTER (WHERE status <> 'CLOSED' AND severity = 'HIGH') AS open_high,
+    COUNT(*) FILTER (WHERE status <> 'CLOSED' AND severity = 'MEDIUM') AS open_medium,
+    COUNT(*) FILTER (WHERE status <> 'CLOSED' AND severity = 'LOW') AS open_low,
+    COUNT(*) FILTER (WHERE status <> 'CLOSED' AND severity = '') AS open_untriaged
+FROM tracking_bug
+WHERE project_id = 1;
+```
+
+Compare the first four columns with `summary`, the `status_*` columns with `status_counts`, and the remaining columns with `open_severity_counts`.
+
+## Historical trends, release statistics and recent activity
+
+All three endpoints are read-only and require a Bearer access token and active membership in the requested project. Each request reads current committed data, so a dashboard can request fresh results periodically.
+
+| Method and path | Response |
+|---|---|
+| `GET /api/projects/{id}/analytics/trends/` | An opening open-bug balance, one point per reporting day, and the `as_of` cutoff |
+| `GET /api/projects/{id}/analytics/releases/` | Total, planned, and released release counts plus verification progress for each release, newest first |
+| `GET /api/projects/{id}/events/` | Paginated recent audit activity, newest first |
+
+### How historical open bugs are counted
+
+`days` defaults to 30 and accepts whole numbers from 1 through 90. Each day is an **Asia/Karachi calendar day**, and today's figures stop at `as_of`. A timestamp such as `2026-12-08T19:30:00Z` belongs to December 9 in this report.
+
+The opening balance counts reports and reopens before the range and subtracts successful QA passes before the range. Each row starts from the preceding balance, adds that day's `reported` and `reopened` counts, then subtracts `qa_passes`. A day without activity appears with three zero event counts and the previous `open_bugs` balance. A bug can contribute more than one QA pass if it was reopened and passed again.
+
+Historical trends reflect the audit events the project actually has. A direct import or edit with missing audit events can make the historical balance differ from the current summary. The trend preserves the recorded event balance, including a negative balance if history is incomplete. The summary counts current bug rows.
+
+### Release progress and the activity feed
+
+Release statistics reuse the individual release readiness rules. A selected bug contributes to `verified_bugs` only when its current fix has valid independent verification. A planned release with no selected bugs is blocked at zero progress. For the list of blockers, use the individual release's readiness endpoint.
+
+The activity feed returns 20 events per page and accepts `page`, which defaults to 1. Each event includes its action, actor ID and username, the applicable bug or release IDs, and its creation timestamp.
+
+### Check all analytics routes in Swagger or PowerShell
+
+1. Open [Swagger UI](http://127.0.0.1:8000/api/docs/) while the local server runs. Log in as a project member and use **Authorize** with the access token.
+2. From **Analytics**, open **Get daily bug activity and open-bug trends** with `days=7`. Expect seven daily rows. Try `days=91` and expect `400`.
+3. Get release statistics and compare one release's progress with its individual readiness endpoint. For a planned release, reopen one of its verified bugs and repeat the statistics call. Expect the verified count to decrease.
+4. Request recent project activity. After reopening a bug, confirm the latest event and its actor. Try a different project's ID without membership and expect `404`.
+
+Use the same authorized project ID and access token to make these requests from PowerShell.
+
+```powershell
+$projectId = 1
+$projectUrl = "http://127.0.0.1:8000/api/projects/$projectId"
+curl.exe -i "$projectUrl/analytics/trends/?days=7" -H "Authorization: Bearer $accessToken"
+curl.exe -i "$projectUrl/analytics/releases/" -H "Authorization: Bearer $accessToken"
+curl.exe -i "$projectUrl/events/?page=1" -H "Authorization: Bearer $accessToken"
+```
+
+Measured query counts, response times and PostgreSQL execution plans are in the [analytics performance report](analytics-performance.md).
