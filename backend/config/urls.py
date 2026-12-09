@@ -11,4 +11,5 @@ urlpatterns = [
     path("api/openapi.yaml", openapi_schema, name="api-schema"),
     path("api/auth/", include("accounts.urls")),
     path("api/", include("projects.urls")),
+    path("api/", include("tracking.urls")),
 ]

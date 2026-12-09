@@ -2,6 +2,8 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
+from tracking.models import Bug, BugStatus
+
 from .models import Project, ProjectMembership, ProjectRole
 from .permissions import require_project_lead
 
@@ -55,7 +57,7 @@ def create_project(*, creator, name, key, description):
 
 @transaction.atomic
 def add_team_member(*, actor, project_id, user_id, role):
-    project = _lock_project_for_lead(actor, project_id)
+    project = lock_project_for_lead(actor, project_id)
     user = get_user_model().objects.filter(pk=user_id, is_active=True).first()
     if user is None:
         raise ValidationError({"user_id": "Active user not found."})
@@ -64,7 +66,7 @@ def add_team_member(*, actor, project_id, user_id, role):
 
 @transaction.atomic
 def update_team_membership(*, actor, project_id, member_id, changes):
-    project = _lock_project_for_lead(actor, project_id)
+    project = lock_project_for_lead(actor, project_id)
     membership = ProjectMembership.objects.select_related("user").get(project=project, pk=member_id)
     role = changes.get("role", membership.role)
     is_active = changes.get("is_active", membership.is_active)
@@ -80,14 +82,24 @@ def update_team_membership(*, actor, project_id, member_id, changes):
         if not other_leads.exists():
             raise ProjectConflict("A project must keep an active lead.")
 
+    is_developer = membership.is_active and membership.role == ProjectRole.DEVELOPER
+    stays_developer = is_active and role == ProjectRole.DEVELOPER
+    if is_developer and not stays_developer and _has_unfinished_bugs(project, membership.user_id):
+        raise ProjectConflict("Reassign this developer's unfinished bugs first.")
+
     membership.role = role
     membership.is_active = is_active
     membership.save(update_fields=changes.keys())
     return membership
 
 
-def _lock_project_for_lead(actor, project_id):
+def lock_project_for_lead(actor, project_id):
     # Serialize changes for this project before checking the actor and its last lead.
     project = Project.objects.select_for_update().get(pk=project_id)
     require_project_lead(actor, project_id)
     return project
+
+
+def _has_unfinished_bugs(project, user_id):
+    # Runs under the project lock, like triage and reassignment, so no new bug can be assigned meanwhile.
+    return Bug.objects.filter(project=project, assignee_id=user_id).exclude(status=BugStatus.CLOSED).exists()

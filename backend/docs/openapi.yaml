@@ -10,6 +10,7 @@ tags:
   - name: Accounts
   - name: Projects
   - name: Memberships
+  - name: Bugs
 
 paths:
   /api/health/:
@@ -389,11 +390,275 @@ paths:
         '404':
           $ref: '#/components/responses/ProjectNotFound'
         '409':
-          description: The change would remove the last active lead.
+          description: The change would remove the last active lead, or the developer still has unfinished assigned bugs that must be reassigned first.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/projects/{id}/bugs/:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Bugs]
+      operationId: listProjectBugs
+      summary: List, search and filter project bugs
+      description: Any active project member can list the bugs of this project, 20 per page, newest first, with the bug ID breaking ties. Filters combine with AND, and an empty value means no filter. Bugs of other projects are never included.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: search
+          in: query
+          description: Case-insensitive text to find in the title or the description.
+          schema:
+            type: string
+          example: login
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/BugStatus'
+        - name: severity
+          in: query
+          schema:
+            $ref: '#/components/schemas/BugSeverity'
+        - name: priority
+          in: query
+          schema:
+            $ref: '#/components/schemas/BugPriority'
+        - name: assignee_id
+          in: query
+          description: User ID of the assigned developer.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+      responses:
+        '200':
+          description: One page of matching bugs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugPage'
+        '400':
+          description: A query parameter is invalid or unknown, or the page is past the last page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectFieldErrors'
+              example:
+                errors:
+                  status:
+                    - 'Choose one of: NEW, TRIAGED, IN_PROGRESS, READY_FOR_QA, CLOSED.'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '404':
+          $ref: '#/components/responses/BugProjectNotFound'
+    post:
+      tags: [Bugs]
+      operationId: reportBug
+      summary: Report a bug
+      description: Any active project member (LEAD, DEVELOPER or QA) can report a bug. All five text fields are required and cannot be blank. The server sets the reporter from the access token, the project from the URL and the status to NEW. Severity, priority and assignee stay null until triage. The bug and its BUG_REPORTED audit event are saved in one transaction.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BugReportRequest'
+      responses:
+        '201':
+          description: The bug was reported.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Bug'
+        '400':
+          $ref: '#/components/responses/ProjectInvalidRequest'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '404':
+          $ref: '#/components/responses/BugProjectNotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/projects/{id}/bugs/{bug_id}/:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/BugId'
+    get:
+      tags: [Bugs]
+      operationId: retrieveBug
+      summary: Bug details
+      description: Any active project member can read a bug of this project. The bug is looked up by its ID and the project ID together, so a bug of another project returns 404.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The full bug.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugDetail'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '404':
+          $ref: '#/components/responses/BugNotFound'
+    patch:
+      tags: [Bugs]
+      operationId: editBugReport
+      summary: Edit a NEW bug report
+      description: The reporter or a project lead can change the five report text fields while the bug is NEW. Status, reporter, assignee, severity and priority cannot be changed here, because they have their own operations. Changed fields are recorded in a BUG_EDITED audit event.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BugUpdateRequest'
+      responses:
+        '200':
+          description: The updated bug.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugDetail'
+        '400':
+          $ref: '#/components/responses/ProjectInvalidRequest'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '403':
+          description: The caller is neither the reporter nor a project lead.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Only the reporter or a project lead can edit this bug report.
+        '404':
+          $ref: '#/components/responses/BugNotFound'
+        '409':
+          description: The bug has been triaged, so its original report can no longer be edited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Only a NEW bug report can be edited.
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/projects/{id}/bugs/{bug_id}/triage/:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/BugId'
+    post:
+      tags: [Bugs]
+      operationId: triageBug
+      summary: Triage a NEW bug
+      description: An active project lead sets severity, priority and the assignee. The assignee must be an active DEVELOPER of this project. The status becomes TRIAGED, and a BUG_TRIAGED audit event is saved in the same transaction.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BugTriageRequest'
+      responses:
+        '200':
+          description: The triaged bug.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugDetail'
+        '400':
+          $ref: '#/components/responses/ProjectInvalidRequest'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '403':
+          description: The caller is an active member but not a project lead.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Only a project lead can triage bugs.
+        '404':
+          $ref: '#/components/responses/BugNotFound'
+        '409':
+          description: The bug is not NEW, so it has already been triaged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Only a NEW bug can be triaged.
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/projects/{id}/bugs/{bug_id}/assignment/:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/BugId'
+    patch:
+      tags: [Bugs]
+      operationId: reassignBug
+      summary: Reassign a bug to another developer
+      description: An active project lead moves a TRIAGED or IN_PROGRESS bug to another active DEVELOPER of this project. An IN_PROGRESS bug returns to TRIAGED, so the new developer starts the work. The optional reason is saved in the BUG_REASSIGNED audit event.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BugAssignmentRequest'
+      responses:
+        '200':
+          description: The reassigned bug.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugDetail'
+        '400':
+          $ref: '#/components/responses/ProjectInvalidRequest'
+        '401':
+          $ref: '#/components/responses/ProjectUnauthorized'
+        '403':
+          description: The caller is an active member but not a project lead.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Only a project lead can reassign bugs.
+        '404':
+          $ref: '#/components/responses/BugNotFound'
+        '409':
+          description: The bug is not TRIAGED or IN_PROGRESS, or it is already assigned to this developer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                wrongStatus:
+                  summary: Bug is NEW, READY_FOR_QA or CLOSED
+                  value:
+                    error: Only a TRIAGED or IN_PROGRESS bug can be reassigned.
+                sameDeveloper:
+                  summary: Bug already belongs to this developer
+                  value:
+                    error: The bug is already assigned to this developer.
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
 
@@ -404,6 +669,16 @@ components:
       in: path
       required: true
       description: Project ID.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+
+    BugId:
+      name: bug_id
+      in: path
+      required: true
+      description: Bug ID.
       schema:
         type: integer
         format: int64
@@ -460,6 +735,31 @@ components:
             $ref: '#/components/schemas/Error'
           example:
             error: Send application/json.
+
+    BugProjectNotFound:
+      description: The project does not exist or the caller has no active membership in it.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Project not found.
+
+    BugNotFound:
+      description: The caller has no active membership in the project, or the bug does not belong to this project.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            notMember:
+              summary: Caller is not an active member of the project
+              value:
+                error: Project not found.
+            otherProject:
+              summary: Bug does not exist in this project
+              value:
+                error: Bug not found.
 
   schemas:
     RegistrationRequest:
@@ -731,3 +1031,273 @@ components:
                   type: string
                 code:
                   type: string
+
+    BugStatus:
+      type: string
+      enum: [NEW, TRIAGED, IN_PROGRESS, READY_FOR_QA, CLOSED]
+
+    BugSeverity:
+      type: string
+      enum: [CRITICAL, HIGH, MEDIUM, LOW]
+
+    BugPriority:
+      type: string
+      enum: [URGENT, HIGH, NORMAL, LOW]
+
+    BugReportRequest:
+      type: object
+      additionalProperties: false
+      required: [title, description, steps_to_reproduce, expected_result, actual_result]
+      properties:
+        title:
+          type: string
+          maxLength: 200
+          example: Unable to add product to cart
+        description:
+          type: string
+          example: Shopping cart remains empty
+        steps_to_reproduce:
+          type: string
+          example: Open product page and click Add to Cart
+        expected_result:
+          type: string
+          example: Product appears in cart
+        actual_result:
+          type: string
+          example: Cart remains empty
+
+    Bug:
+      type: object
+      additionalProperties: false
+      required: [id, project_id, title, reporter_id, assignee_id, severity, priority, status]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 101
+        project_id:
+          type: integer
+          format: int64
+          example: 1
+        title:
+          type: string
+          example: Unable to add product to cart
+        reporter_id:
+          type: integer
+          format: int64
+          example: 3
+        assignee_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: Null until a lead triages the bug.
+          example: null
+        severity:
+          allOf:
+            - $ref: '#/components/schemas/BugSeverity'
+          nullable: true
+          description: Null until a lead triages the bug.
+          example: null
+        priority:
+          allOf:
+            - $ref: '#/components/schemas/BugPriority'
+          nullable: true
+          description: Null until a lead triages the bug.
+          example: null
+        status:
+          $ref: '#/components/schemas/BugStatus'
+
+    BugListItem:
+      type: object
+      additionalProperties: false
+      required: [id, title, status, severity, priority, assignee_id, assignee_username, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        status:
+          $ref: '#/components/schemas/BugStatus'
+        severity:
+          allOf:
+            - $ref: '#/components/schemas/BugSeverity'
+          nullable: true
+          description: Null until a lead triages the bug.
+        priority:
+          allOf:
+            - $ref: '#/components/schemas/BugPriority'
+          nullable: true
+          description: Null until a lead triages the bug.
+        assignee_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: Null while the bug is unassigned.
+        assignee_username:
+          type: string
+          nullable: true
+          description: Null while the bug is unassigned.
+        created_at:
+          type: string
+          format: date-time
+      example:
+        id: 102
+        title: Login API returns error
+        status: TRIAGED
+        severity: HIGH
+        priority: URGENT
+        assignee_id: 2
+        assignee_username: bilal
+        created_at: '2026-12-08T10:15:30.120Z'
+
+    BugPage:
+      type: object
+      additionalProperties: false
+      required: [count, page, page_size, total_pages, results]
+      properties:
+        count:
+          type: integer
+          minimum: 0
+          description: Number of matching bugs across all pages.
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          example: 20
+        total_pages:
+          type: integer
+          minimum: 1
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/BugListItem'
+
+    BugUpdateRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Send only the report fields you want to change.
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        steps_to_reproduce:
+          type: string
+        expected_result:
+          type: string
+        actual_result:
+          type: string
+      example:
+        title: Cart stays empty after Add to Cart
+        actual_result: Cart shows 0 items
+
+    BugTriageRequest:
+      type: object
+      additionalProperties: false
+      required: [severity, priority, assignee_id]
+      properties:
+        severity:
+          $ref: '#/components/schemas/BugSeverity'
+        priority:
+          $ref: '#/components/schemas/BugPriority'
+        assignee_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: User ID of an active DEVELOPER in this project.
+      example:
+        severity: CRITICAL
+        priority: URGENT
+        assignee_id: 2
+
+    BugAssignmentRequest:
+      type: object
+      additionalProperties: false
+      required: [assignee_id]
+      properties:
+        assignee_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: User ID of another active DEVELOPER in this project.
+        reason:
+          type: string
+          description: Optional. Why the bug moves to another developer; saved in the audit history.
+      example:
+        assignee_id: 5
+        reason: Bilal is unavailable
+
+    BugDetail:
+      type: object
+      additionalProperties: false
+      required: [id, project_id, title, description, steps_to_reproduce, expected_result, actual_result, status, severity, priority, reporter_id, reporter_username, assignee_id, assignee_username, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        project_id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        description:
+          type: string
+        steps_to_reproduce:
+          type: string
+        expected_result:
+          type: string
+        actual_result:
+          type: string
+        status:
+          $ref: '#/components/schemas/BugStatus'
+        severity:
+          allOf:
+            - $ref: '#/components/schemas/BugSeverity'
+          nullable: true
+          description: Null until a lead triages the bug.
+        priority:
+          allOf:
+            - $ref: '#/components/schemas/BugPriority'
+          nullable: true
+          description: Null until a lead triages the bug.
+        reporter_id:
+          type: integer
+          format: int64
+        reporter_username:
+          type: string
+        assignee_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: Null while the bug is unassigned.
+        assignee_username:
+          type: string
+          nullable: true
+          description: Null while the bug is unassigned.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      example:
+        id: 101
+        project_id: 1
+        title: Unable to add product to cart
+        description: Shopping cart remains empty
+        steps_to_reproduce: Open product page and click Add to Cart
+        expected_result: Product appears in cart
+        actual_result: Cart remains empty
+        status: TRIAGED
+        severity: CRITICAL
+        priority: URGENT
+        reporter_id: 3
+        reporter_username: sara
+        assignee_id: 2
+        assignee_username: bilal
+        created_at: '2026-12-08T10:15:30.120Z'
+        updated_at: '2026-12-08T11:02:44.502Z'

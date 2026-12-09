@@ -4,6 +4,7 @@ from django.test import TestCase
 
 from projects.models import Project, ProjectMembership, ProjectRole
 from projects.services import ProjectConflict, add_project_member
+from tracking.models import Bug, BugPriority, BugSeverity, BugStatus
 
 from .base import ProjectApiTestCase
 
@@ -151,3 +152,30 @@ class MembershipApiTests(ProjectApiTestCase):
         membership.refresh_from_db()
         self.assertFalse(membership.is_active)
         self.assertEqual(membership.role, ProjectRole.DEVELOPER)
+
+    def test_developer_with_unfinished_bugs_cannot_leave_or_change_role(self):
+        developer = get_user_model().objects.create_user(username="api_project_developer")
+        membership = add_project_member(project=self.project, user=developer, role=ProjectRole.DEVELOPER)
+        bug = Bug.objects.create(
+            project=self.project,
+            reporter=self.qa,
+            title="Cart is empty",
+            description="Details",
+            steps_to_reproduce="Steps",
+            expected_result="Expected",
+            actual_result="Actual",
+            status=BugStatus.IN_PROGRESS,
+            severity=BugSeverity.HIGH,
+            priority=BugPriority.HIGH,
+            assignee=developer,
+        )
+        path = f"/api/projects/{self.project.pk}/members/{membership.pk}/"
+        for payload in ({"is_active": False}, {"role": "QA"}):
+            with self.subTest(payload=payload):
+                response = self.request("PATCH", path, actor=self.lead, payload=payload)
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.json(), {"error": "Reassign this developer's unfinished bugs first."})
+
+        # A CLOSED bug is finished work, so it no longer blocks the change.
+        Bug.objects.filter(pk=bug.pk).update(status=BugStatus.CLOSED)
+        self.assertEqual(self.request("PATCH", path, actor=self.lead, payload={"is_active": False}).status_code, 200)

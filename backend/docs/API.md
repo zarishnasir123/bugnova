@@ -67,7 +67,7 @@ Authorize with an access token in Swagger. Each project and membership route end
 
 To create a project, send `{"name": "E-commerce Application", "key": "ecom", "description": "Online shopping platform"}`. The server saves `ECOM`, derives `created_by` from the access token and assigns the creator `LEAD`. The database saves both rows in the same transaction. Sending the normalized key again returns `409`. Sending `created_by` or `my_role` in the body returns `400`.
 
-To add a team member, send `{"user_id": 2, "role": "QA"}` using an active user's actual ID. The response includes the project ID and membership ID. Re-adding an inactive membership reuses its ID. Adding a user who is already an active member returns `409`; change an active member's role with PATCH. Use the membership ID from the response with PATCH to change `role`, `is_active`, or both. The last active lead cannot be removed or demoted through the API.
+To add a team member, send `{"user_id": 2, "role": "QA"}` using an active user's actual ID. The response includes the project ID and membership ID. Re-adding an inactive membership reuses its ID. Adding a user who is already an active member returns `409`; change an active member's role with PATCH. Use the membership ID from the response with PATCH to change `role`, `is_active`, or both. The last active lead cannot be removed or demoted through the API. A developer with unfinished assigned bugs (any status except `CLOSED`) cannot be deactivated or moved to another role; reassign those bugs first, or the request returns `409`.
 
 The project list returns `id`, `name`, `key`, and `my_role` per project. `count` is the number of visible projects. An account with no active memberships receives `{"count": 0, "projects": []}`.
 
@@ -84,3 +84,26 @@ The access token identifies the caller and their login session. Project authoriz
 Project creation is available to any authenticated user. The permissions above apply to active project memberships.
 
 Use a second test account to verify access. A project is absent from the account's list when the account lacks an active membership in that project. Its detail endpoint then returns `404`. Once added to the team, it can read the project. A non-lead member receives `403` when attempting a membership change.
+
+## Bugs
+
+| Method and path | Required membership | Successful response |
+|---|---|---|
+| POST /api/projects/{id}/bugs/ | Active member (LEAD, DEVELOPER or QA) | 201 with the new bug |
+| GET /api/projects/{id}/bugs/ | Active member | 200 with one page of matching bugs, newest first |
+| GET /api/projects/{id}/bugs/{bug_id}/ | Active member | 200 with the full bug |
+| PATCH /api/projects/{id}/bugs/{bug_id}/ | Reporter or active lead, while the bug is NEW | 200 with the updated bug |
+| POST /api/projects/{id}/bugs/{bug_id}/triage/ | Active lead | 200 with the triaged bug |
+| PATCH /api/projects/{id}/bugs/{bug_id}/assignment/ | Active lead | 200 with the reassigned bug |
+
+To report a bug, send all five text fields: `title`, `description`, `steps_to_reproduce`, `expected_result` and `actual_result`. Missing, empty or whitespace-only text returns `400`, and `title` allows up to 200 characters. The server sets `reporter_id` from the access token, `project_id` from the URL and `status` to `NEW`. `assignee_id`, `severity` and `priority` stay `null` until triage; sending them, or `status`, returns `400`. A caller without an active membership in the project receives `404`, even when the body is invalid. The bug and its `BUG_REPORTED` audit event are saved in the same transaction.
+
+The bug list returns 20 bugs per page, newest first, with the bug ID breaking ties: `{"count": 42, "page": 1, "page_size": 20, "total_pages": 3, "results": [...]}`. Each result has `id`, `title`, `status`, `severity`, `priority`, `assignee_id`, `assignee_username` and `created_at`; triage fields are `null` until triage. Optional query parameters combine with AND: `search` (case-insensitive match in the title or description), `status`, `severity`, `priority`, `assignee_id` and `page`, for example `GET /api/projects/1/bugs/?status=TRIAGED&severity=CRITICAL&page=1`. An empty value means no filter. An invalid value, an unknown parameter or a page past the last one returns `400`. Bugs of other projects are never included, and a caller without an active membership receives `404`.
+
+Bug details look up the bug by its ID and the project ID together. A bug of another project returns `404` with `Bug not found.`, exactly like a bug that does not exist. A caller without an active membership receives `404` with `Project not found.`
+
+To edit a report, send one or more of the five report fields. Only the reporter or an active lead can edit (`403` otherwise), and only while the status is `NEW` (`409` otherwise). `status`, `reporter_id`, `assignee_id`, `severity` and `priority` return `400`, because their own operations change them. The changed fields are saved with a `BUG_EDITED` audit event; a request that changes nothing records no event.
+
+To triage, an active lead sends `{"severity": "CRITICAL", "priority": "URGENT", "assignee_id": 2}`. Severity is the impact of the problem and priority is how soon the team fixes it. Severity choices are `CRITICAL`, `HIGH`, `MEDIUM` and `LOW`; priority choices are `URGENT`, `HIGH`, `NORMAL` and `LOW`. The assignee must be an active `DEVELOPER` of the same project, or the request returns `400`. Only a `NEW` bug can be triaged (`409` otherwise). The bug becomes `TRIAGED`, and a `BUG_TRIAGED` audit event is saved in the same transaction. Other members receive `403`, even when the body is also invalid.
+
+To reassign, an active lead sends `{"assignee_id": 5, "reason": "Bilal is unavailable"}`. Only a `TRIAGED` or `IN_PROGRESS` bug can be reassigned, and only to another active `DEVELOPER` of the same project. The current assignee or another status returns `409`. An `IN_PROGRESS` bug returns to `TRIAGED`, so the new developer starts the work again. `reason` is optional and is saved with the `BUG_REASSIGNED` audit event.

@@ -1,0 +1,119 @@
+from django.core.exceptions import ValidationError
+
+from .models import Bug, BugPriority, BugSeverity, BugStatus
+
+REPORT_FIELDS = ("title", "description", "steps_to_reproduce", "expected_result", "actual_result")
+TRIAGE_FIELDS = ("severity", "priority", "assignee_id")
+ASSIGNMENT_FIELDS = ("assignee_id", "reason")
+BUG_FILTERS = ("search", "status", "severity", "priority", "assignee_id", "page")
+
+
+def validate_bug_filters(query):
+    # An empty value means "no filter", so a form that sends status= still works.
+    errors = {name: "Unexpected query parameter." for name in sorted(query.keys() - set(BUG_FILTERS))}
+    values = {name: query.get(name, "").strip() for name in BUG_FILTERS}
+    filters = {}
+
+    if "\x00" in values["search"]:
+        errors["search"] = "Enter valid text."
+    elif values["search"]:
+        filters["search"] = values["search"]
+
+    for name, choices in (("status", BugStatus), ("severity", BugSeverity), ("priority", BugPriority)):
+        if values[name] and values[name] not in choices.values:
+            errors[name] = f"Choose one of: {', '.join(choices.values)}."
+        elif values[name]:
+            filters[name] = values[name]
+
+    if values["assignee_id"]:
+        assignee_id = _positive_int(values["assignee_id"])
+        if assignee_id is None:
+            errors["assignee_id"] = "Enter a positive integer user ID."
+        else:
+            filters["assignee_id"] = assignee_id
+
+    page = _positive_int(values["page"] or "1")
+    if page is None:
+        errors["page"] = "Enter a positive page number."
+
+    if errors:
+        raise ValidationError(errors)
+    return filters, page
+
+
+def _positive_int(text):
+    # ASCII digits only, so "-1", "2.5" or "²" are rejected.
+    if not (text.isascii() and text.isdecimal()):
+        return None
+    number = int(text)
+    return number if _is_id(number) else None
+
+
+def validate_bug_report(data):
+    return _clean_report_fields(data, REPORT_FIELDS)
+
+
+def validate_bug_update(data):
+    if not data:
+        raise ValidationError({"body": "Provide at least one report field to update."})
+    return _clean_report_fields(data, [field for field in REPORT_FIELDS if field in data])
+
+
+def validate_triage(data):
+    errors = {field: "Unexpected field." for field in sorted(data.keys() - set(TRIAGE_FIELDS))}
+    if data.get("severity") not in BugSeverity.values:
+        errors["severity"] = "Choose CRITICAL, HIGH, MEDIUM or LOW."
+    if data.get("priority") not in BugPriority.values:
+        errors["priority"] = "Choose URGENT, HIGH, NORMAL or LOW."
+    if not _is_id(data.get("assignee_id")):
+        errors["assignee_id"] = "Enter a positive integer user ID."
+
+    if errors:
+        raise ValidationError(errors)
+    return {"severity": data["severity"], "priority": data["priority"], "assignee_id": data["assignee_id"]}
+
+
+def validate_assignment(data):
+    errors = {field: "Unexpected field." for field in sorted(data.keys() - set(ASSIGNMENT_FIELDS))}
+    if not _is_id(data.get("assignee_id")):
+        errors["assignee_id"] = "Enter a positive integer user ID."
+    reason = data.get("reason", "")
+    if not isinstance(reason, str) or "\x00" in reason:
+        errors["reason"] = "Enter valid text."
+
+    if errors:
+        raise ValidationError(errors)
+    return {"assignee_id": data["assignee_id"], "reason": reason.strip()}
+
+
+def _is_id(value):
+    return type(value) is int and 0 < value < 2**63
+
+
+def _clean_report_fields(data, fields):
+    # Status, reporter and assignment have their own operations, so any other key is rejected.
+    errors = {field: "Unexpected field." for field in sorted(data.keys() - set(REPORT_FIELDS))}
+    cleaned = {}
+    for field in fields:
+        message = _text_error(field, data.get(field))
+        if message:
+            errors[field] = message
+        else:
+            cleaned[field] = data[field].strip()
+
+    if errors:
+        raise ValidationError(errors)
+    return cleaned
+
+
+def _text_error(field, value):
+    if value is None:
+        return "This field is required."
+    if not isinstance(value, str) or "\x00" in value:
+        return "Enter valid text."
+    if not value.strip():
+        return "This field cannot be blank."
+    max_length = Bug._meta.get_field(field).max_length
+    if max_length and len(value.strip()) > max_length:
+        return f"Ensure this value has at most {max_length} characters."
+    return None
