@@ -17,7 +17,9 @@ from .permissions import require_assigned_developer, require_independent_verifie
 from .selectors import project_bug, project_bug_comments, project_bugs
 from .services import (
     BugConflict,
+    ReleaseConflict,
     add_comment,
+    create_release,
     reassign_bug,
     reopen_bug,
     report_bug,
@@ -35,6 +37,7 @@ from .validators import (
     validate_comment,
     validate_fix_submission,
     validate_fix_verification,
+    validate_release_creation,
     validate_reopen,
     validate_triage,
 )
@@ -42,7 +45,7 @@ from .validators import (
 BUG_PAGE_SIZE = 20
 
 
-def _bug_errors(view):
+def _tracking_errors(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         try:
@@ -55,7 +58,7 @@ def _bug_errors(view):
             return JsonResponse({"error": str(error)}, status=403)
         except ValidationError as error:
             return JsonResponse({"errors": error.message_dict}, status=400)
-        except BugConflict as error:
+        except (BugConflict, ReleaseConflict) as error:
             return JsonResponse({"error": str(error)}, status=409)
 
     return wrapped
@@ -69,10 +72,32 @@ def _require_lead(user, project_id, message):
 
 
 @csrf_exempt
+@require_POST
+@never_cache
+@require_access_token
+@_tracking_errors
+def release_collection(request, project_id):
+    _require_lead(request.user, project_id, "Only a project lead can create releases.")
+    data, error = read_json_object(request)
+    if error is not None:
+        return error
+
+    release = create_release(actor=request.user, project_id=project_id, **validate_release_creation(data))
+    return JsonResponse({
+        "id": release.pk,
+        "project_id": release.project_id,
+        "version": release.version,
+        "status": release.status,
+        "created_by_id": release.created_by_id,
+        "released_at": release.released_at,
+    }, status=201)
+
+
+@csrf_exempt
 @require_http_methods(["GET", "POST"])
 @never_cache
 @require_access_token
-@_bug_errors
+@_tracking_errors
 def bug_collection(request, project_id):
     # Check membership first, so outsiders learn nothing about the bugs or the validation rules.
     membership = require_project_member(request.user, project_id)
@@ -99,7 +124,7 @@ def bug_collection(request, project_id):
 @require_http_methods(["GET", "PATCH"])
 @never_cache
 @require_access_token
-@_bug_errors
+@_tracking_errors
 def bug_detail(request, project_id, bug_id):
     membership = require_project_member(request.user, project_id)
     if request.method == "GET":
@@ -119,7 +144,7 @@ def bug_detail(request, project_id, bug_id):
 @require_POST
 @never_cache
 @require_access_token
-@_bug_errors
+@_tracking_errors
 def bug_triage(request, project_id, bug_id):
     _require_lead(request.user, project_id, "Only a project lead can triage bugs.")
     data, error = read_json_object(request)
@@ -134,7 +159,7 @@ def bug_triage(request, project_id, bug_id):
 @require_http_methods(["PATCH"])
 @never_cache
 @require_access_token
-@_bug_errors
+@_tracking_errors
 def bug_assignment(request, project_id, bug_id):
     _require_lead(request.user, project_id, "Only a project lead can reassign bugs.")
     data, error = read_json_object(request)
@@ -149,7 +174,7 @@ def bug_assignment(request, project_id, bug_id):
 @require_POST
 @never_cache
 @require_access_token
-@_bug_errors
+@_tracking_errors
 def bug_start(request, project_id, bug_id):
     bug = start_bug(actor=request.user, project_id=project_id, bug_id=bug_id)
     return JsonResponse({
@@ -164,7 +189,7 @@ def bug_start(request, project_id, bug_id):
 @require_POST
 @never_cache
 @require_access_token
-@_bug_errors
+@_tracking_errors
 def bug_submit_fix(request, project_id, bug_id):
     membership, bug = _workflow_bug(request.user, project_id, bug_id)
     require_assigned_developer(membership, bug, request.user)
@@ -186,7 +211,7 @@ def bug_submit_fix(request, project_id, bug_id):
 @require_POST
 @never_cache
 @require_access_token
-@_bug_errors
+@_tracking_errors
 def bug_verify(request, project_id, bug_id):
     membership, bug = _workflow_bug(request.user, project_id, bug_id)
     require_workflow_role(membership, ProjectRole.QA)
@@ -210,7 +235,7 @@ def bug_verify(request, project_id, bug_id):
 @require_POST
 @never_cache
 @require_access_token
-@_bug_errors
+@_tracking_errors
 def bug_reopen(request, project_id, bug_id):
     membership, _ = _workflow_bug(request.user, project_id, bug_id)
     require_workflow_role(membership, ProjectRole.QA, ProjectRole.LEAD)
@@ -231,7 +256,7 @@ def bug_reopen(request, project_id, bug_id):
 @require_http_methods(["GET", "POST"])
 @never_cache
 @require_access_token
-@_bug_errors
+@_tracking_errors
 def bug_comments(request, project_id, bug_id):
     _workflow_bug(request.user, project_id, bug_id)
     if request.method == "GET":

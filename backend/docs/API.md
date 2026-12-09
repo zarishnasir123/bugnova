@@ -177,3 +177,49 @@ ORDER BY created_at DESC, id DESC;
 ```
 
 The bug row holds the latest submission. Each `FIX_SUBMITTED` audit event keeps its own summary, instructions, attempt number and submitter. `QA_PASSED` and `QA_FAILED` record the decision and feedback for that attempt.
+
+## Create a release
+
+`POST /api/projects/{id}/releases/` creates a `PLANNED` release. An active project lead sends an access token and an `application/json` body.
+
+```json
+{
+  "version": "1.1.0",
+  "description": "Shopping cart and login fixes"
+}
+```
+
+`version` uses three numbers in `major.minor.patch` format. Each part uses ASCII digits with no leading zeros unless the part is `0`. The trimmed version can be up to 50 characters. `description` is optional, defaults to an empty string and accepts up to 10,000 characters after trimming. The API accepts these two request fields. It determines the project from the URL, the creator from the access token and the initial status from the release workflow.
+
+| Status | Meaning |
+|---|---|
+| `201` | Release created. The JSON response contains `id`, `project_id`, `version`, `status`, `created_by_id` and `released_at`. |
+| `400` | Malformed JSON, unknown field or invalid value. |
+| `401` | A valid Bearer access token is required. |
+| `403` | The caller is an active project member and this action requires the lead role. |
+| `404` | The project is unavailable to the caller. |
+| `409` | The requested version already exists in this project. A different project can use the same version. |
+| `415` | The request must use `application/json`. |
+
+The database enforces one release per project and version. The `released_by` and `released_at` fields are empty for a `PLANNED` release and required for a `RELEASED` release. A bug's optional `target_release_id` records the selected release. An empty target means the bug is in the backlog. The release and its linked `RELEASE_CREATED` audit event commit together.
+
+### Verify release creation in Swagger
+
+1. Open [Swagger UI](http://127.0.0.1:8000/api/docs/). Log in with the account that leads your test project and paste its access token into **Authorize**.
+2. Expand **Releases**, then open **POST /api/projects/{id}/releases/**. Select **Try it out**, enter your project ID and send the example JSON with a version you have yet to use in that project.
+3. Check the response for `201`, `status: PLANNED`, the expected `created_by_id` and `released_at: null`. Repeat the request for the same project and version and expect `409`.
+4. Authorize as an active developer or QA member of the same project. Send a different valid version and expect `403`.
+
+To verify the records in pgAdmin, use the release ID from the `201` response in these read-only queries.
+
+```sql
+SELECT id, project_id, version, status, created_by_id, released_by_id, released_at
+FROM tracking_release
+WHERE id = 1;
+
+SELECT release_id, actor_id, action, new_values
+FROM tracking_auditevent
+WHERE release_id = 1 AND action = 'RELEASE_CREATED';
+```
+
+The first query shows the planned release and empty approval fields. The second shows the creation event for the same release and lead.

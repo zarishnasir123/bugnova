@@ -1,6 +1,8 @@
+import re
+
 from django.core.exceptions import ValidationError
 
-from .models import Bug, BugPriority, BugSeverity, BugStatus
+from .models import RELEASE_VERSION_PATTERN, Bug, BugPriority, BugSeverity, BugStatus, Release
 
 REPORT_FIELDS = ("title", "description", "steps_to_reproduce", "expected_result", "actual_result")
 TRIAGE_FIELDS = ("severity", "priority", "assignee_id")
@@ -85,6 +87,30 @@ def validate_assignment(data):
     if errors:
         raise ValidationError(errors)
     return {"assignee_id": data["assignee_id"], "reason": reason.strip()}
+
+
+def validate_release_creation(data):
+    errors = {field: "Unexpected field." for field in sorted(data.keys() - {"version", "description"})}
+    version = data.get("version")
+    version_limit = Release._meta.get_field("version").max_length
+    if not isinstance(version, str):
+        errors["version"] = "Enter a version in major.minor.patch format."
+    else:
+        version = version.strip()
+        if len(version) > version_limit or not re.fullmatch(RELEASE_VERSION_PATTERN, version):
+            errors["version"] = "Enter a version in major.minor.patch format."
+
+    description = data.get("description", "")
+    if not isinstance(description, str) or "\x00" in description:
+        errors["description"] = "Enter valid text."
+    else:
+        description = description.strip()
+        if len(description) > WORKFLOW_TEXT_LIMIT:
+            errors["description"] = f"Ensure this value has at most {WORKFLOW_TEXT_LIMIT} characters."
+
+    if errors:
+        raise ValidationError(errors)
+    return {"version": version, "description": description}
 
 
 def validate_fix_submission(data):

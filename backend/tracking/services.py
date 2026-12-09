@@ -8,7 +8,7 @@ from projects.models import ProjectMembership, ProjectRole
 from projects.permissions import require_project_member
 from projects.services import lock_project, lock_project_for_lead
 
-from .models import AuditAction, AuditEvent, Bug, BugStatus, Comment
+from .models import AuditAction, AuditEvent, Bug, BugStatus, Comment, Release
 from .permissions import (
     require_assigned_developer,
     require_independent_verifier,
@@ -18,6 +18,31 @@ from .permissions import (
 
 class BugConflict(Exception):
     pass
+
+
+class ReleaseConflict(Exception):
+    pass
+
+
+@transaction.atomic
+def create_release(*, actor, project_id, version, description):
+    project = lock_project_for_lead(actor, project_id)
+    release, created = Release.objects.get_or_create(
+        project=project,
+        version=version,
+        defaults={"description": description, "created_by": actor},
+    )
+    if not created:
+        raise ReleaseConflict("This release version already exists for the project.")
+
+    AuditEvent.objects.create(
+        project=project,
+        release=release,
+        actor=actor,
+        action=AuditAction.RELEASE_CREATED,
+        new_values={"version": release.version, "status": release.status},
+    )
+    return release
 
 
 @transaction.atomic

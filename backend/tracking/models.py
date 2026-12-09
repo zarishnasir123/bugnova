@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.validators import RegexValidator
 from django.db import models
 
 
@@ -24,6 +25,51 @@ class BugPriority(models.TextChoices):
     LOW = "LOW", "Low"
 
 
+RELEASE_VERSION_PATTERN = r"\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z"
+
+
+class ReleaseStatus(models.TextChoices):
+    PLANNED = "PLANNED", "Planned"
+    RELEASED = "RELEASED", "Released"
+
+
+class Release(models.Model):
+    project = models.ForeignKey("projects.Project", on_delete=models.PROTECT, related_name="releases")
+    version = models.CharField(
+        max_length=50,
+        validators=[RegexValidator(RELEASE_VERSION_PATTERN, "Use major.minor.patch format, for example 1.1.0.")],
+    )
+    description = models.TextField(blank=True, default="")
+    status = models.CharField(max_length=8, choices=ReleaseStatus.choices, default=ReleaseStatus.PLANNED)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="created_releases",
+    )
+    released_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="approved_releases",
+    )
+    released_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["project", "version"], name="unique_project_release_version"),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(status=ReleaseStatus.PLANNED, released_by__isnull=True, released_at__isnull=True)
+                    | models.Q(status=ReleaseStatus.RELEASED, released_by__isnull=False, released_at__isnull=False)
+                ),
+                name="tracking_release_approval_matches_status",
+            ),
+        ]
+
+
 class Bug(models.Model):
     project = models.ForeignKey("projects.Project", on_delete=models.PROTECT, related_name="bugs")
     reporter = models.ForeignKey(
@@ -37,6 +83,13 @@ class Bug(models.Model):
         null=True,
         blank=True,
         related_name="assigned_bugs",
+    )
+    target_release = models.ForeignKey(
+        Release,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="bugs",
     )
     title = models.CharField(max_length=200)
     description = models.TextField()
@@ -148,12 +201,22 @@ class AuditAction(models.TextChoices):
     QA_PASSED = "QA_PASSED", "QA passed"
     QA_FAILED = "QA_FAILED", "QA failed"
     BUG_REOPENED = "BUG_REOPENED", "Bug reopened"
+    RELEASE_CREATED = "RELEASE_CREATED", "Release created"
+    RELEASE_SCOPE_CHANGED = "RELEASE_SCOPE_CHANGED", "Release scope changed"
+    RELEASE_APPROVED = "RELEASE_APPROVED", "Release approved"
 
 
 class AuditEvent(models.Model):
     project = models.ForeignKey("projects.Project", on_delete=models.PROTECT, related_name="audit_events")
     bug = models.ForeignKey(
         Bug,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="audit_events",
+    )
+    release = models.ForeignKey(
+        Release,
         on_delete=models.PROTECT,
         null=True,
         blank=True,
