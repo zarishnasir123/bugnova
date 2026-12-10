@@ -1,4 +1,6 @@
-.auth-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 1fr); min-height: 100dvh; }
+.auth-screen { display: flex; flex-direction: column; min-height: 100dvh; }
+.auth-screen > .auth-layout { flex: 1; min-height: 0; }
+.auth-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 1fr); }
 .auth-main { position: relative; display: grid; place-items: center; padding: 96px 32px 48px; }
 .auth-mark { position: absolute; inset: 28px auto auto 36px; display: inline-flex; align-items: center; min-height: 44px; border-radius: 8px; color: inherit; text-decoration: none; }
 .auth-mark .brand-icon { width: 36px; height: 36px; }

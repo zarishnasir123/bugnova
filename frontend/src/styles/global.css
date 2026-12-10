@@ -176,7 +176,8 @@ kbd { display: inline-flex; background: var(--raised); border: 1px solid var(--b
 .app-shell[data-collapsed="true"] :is(.sidebar-label,.nav-text,.project-select-name,.project-select > svg) { display: none; }
 .app-shell[data-collapsed="true"] .project-select { width: 41px; justify-content: center; }
 .app-shell[data-collapsed="true"] .nav-link { width: 41px; justify-content: center; padding-inline: 0; }
-.shell-main { min-width: 0; }
+.shell-main { display: flex; flex-direction: column; min-width: 0; min-height: 100dvh; }
+.shell-main > .content { flex: 1; }
 .topbar { min-height: 56px; position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; padding: 8px 23px; border-bottom: 1px solid var(--border); background: var(--bg); }
 .breadcrumbs { display: flex; gap: 6px; align-items: center; min-width: 0; color: var(--muted); margin-right: auto; font-size: 12px; white-space: nowrap; overflow: hidden; }
 .breadcrumbs a, .breadcrumbs strong { overflow: hidden; text-overflow: ellipsis; }
@@ -184,6 +185,14 @@ kbd { display: inline-flex; background: var(--raised); border: 1px solid var(--b
 .top-search { color: var(--muted); }
 .top-search kbd { margin-left: 9px; line-height: 17px; }
 .content { padding: 25px 25px 40px; width: 100%; max-width: 1510px; margin-inline: auto; min-width: 0; }
+.site-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; line-height: 1.5; padding: 8px 16px; }
+.site-footer-credit { display: inline-flex; align-items: center; }
+.site-footer a { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 32px; min-height: 32px; padding-inline: 6px; border-radius: 6px; color: var(--text); }
+.site-footer a:hover { background: var(--hover); color: var(--accent); }
+.site-footer-author { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.site-footer-icon { width: 16px; height: 16px; flex: none; background: currentColor; mask-repeat: no-repeat; mask-size: contain; }
+.site-footer-icon-github { mask-image: url("bootstrap-icons/icons/github.svg"); }
+.site-footer-icon-linkedin { mask-image: url("bootstrap-icons/icons/linkedin.svg"); }
 .mobile-toggle, .mobile-overlay { display: none; }
 .command-shell { padding: 15px; }
 .command-shell .input { margin-bottom: 8px; }

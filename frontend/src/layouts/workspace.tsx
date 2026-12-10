@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate, NavLink, Outlet, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api, apiDocumentationUrl, apiError } from '@/api/client'
-import { Brand, EmptyState, initials, Notice, Spinner } from '@/components/common'
+import { Brand, EmptyState, initials, Notice, SiteFooter, Spinner } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useAuth } from '@/features/auth/auth'
@@ -181,6 +181,7 @@ export function Workspace() {
         <ThemeMenu /><AccountMenu />
       </header>
       <main className="content"><Outlet /></main>
+      <SiteFooter />
     </div>
     <CommandPalette project={current} open={command} setOpen={setCommand} />
   </div>

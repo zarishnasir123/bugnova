@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 import { apiError, publicApi } from "@/api/client";
-import { Brand } from "@/components/common";
+import { Brand, SiteFooter } from "@/components/common";
 import { Button } from "@/components/ui/button";
 
 import { useAuth } from "./auth";
@@ -46,30 +46,33 @@ function applyFields<T extends LoginInput | RegistrationInput>(
 
 function AuthFrame({ children }: { children: ReactNode }) {
   return (
-    <main className="auth-layout">
-      <section className="auth-main">
-        <Link className="auth-mark" to="/login">
-          <Brand />
-        </Link>
-        <div className="auth-card">{children}</div>
-      </section>
-      <aside className="auth-aside" aria-label="BugNova workflow">
-        <div className="access-preview">
-          <div className="access-preview-grid" aria-hidden="true" />
-          <div className="access-preview-panel">
-            <p className="access-preview-heading">Issue lifecycle</p>
-            <div className="access-preview-step"><CircleDot size={16} /><span>Report</span><span>New</span></div>
-            <div className="access-preview-step"><GitPullRequest size={16} /><span>Track</span><span>In progress</span></div>
-            <div className="access-preview-step"><ShieldCheck size={16} /><span>Verify</span><span>Ready for QA</span></div>
-            <div className="access-preview-step access-preview-last"><Check size={16} /><span>Release</span><span>Closed</span></div>
+    <div className="auth-screen">
+      <main className="auth-layout">
+        <section className="auth-main">
+          <Link className="auth-mark" to="/login">
+            <Brand />
+          </Link>
+          <div className="auth-card">{children}</div>
+        </section>
+        <aside className="auth-aside" aria-label="BugNova workflow">
+          <div className="access-preview">
+            <div className="access-preview-grid" aria-hidden="true" />
+            <div className="access-preview-panel">
+              <p className="access-preview-heading">Issue lifecycle</p>
+              <div className="access-preview-step"><CircleDot size={16} /><span>Report</span><span>New</span></div>
+              <div className="access-preview-step"><GitPullRequest size={16} /><span>Track</span><span>In progress</span></div>
+              <div className="access-preview-step"><ShieldCheck size={16} /><span>Verify</span><span>Ready for QA</span></div>
+              <div className="access-preview-step access-preview-last"><Check size={16} /><span>Release</span><span>Closed</span></div>
+            </div>
+            <div className="access-preview-copy">
+              <h2>Report. Track. Verify. Release.</h2>
+              <p>A workspace for teams that build and ship software.</p>
+            </div>
           </div>
-          <div className="access-preview-copy">
-            <h2>Report. Track. Verify. Release.</h2>
-            <p>A workspace for teams that build and ship software.</p>
-          </div>
-        </div>
-      </aside>
-    </main>
+        </aside>
+      </main>
+      <SiteFooter />
+    </div>
   );
 }
 
