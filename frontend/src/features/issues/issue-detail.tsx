@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Clipboard, GitBranch, Link2, MessageCircle, RefreshCw, Workflow } from 'lucide-react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useHref, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api, apiError } from '@/api/client'
 import { EmptyState, Notice, Spinner, StatusBadge } from '@/components/common'
@@ -234,6 +234,7 @@ function IssueActivity({ bugId }: { bugId: number }) {
 function IssueContent({ bug, initialAction, inDrawer, refresh, refreshing }: { bug: IssueDetail; initialAction?: WorkflowKind; inDrawer: boolean; refresh: () => void; refreshing: boolean }) {
   const project = useProject()
   const { user } = useAuth()
+  const issueHref = useHref(issuePath(project.id, bug.id))
   const [selected, setSelected] = useState<WorkflowSelection | null>(initialAction ? { kind: initialAction, attempt: bug.fix_attempt } : null)
   const targetRelease = useQuery({
     queryKey: ['project', project.id, 'release', bug.target_release_id],
@@ -279,7 +280,7 @@ function IssueContent({ bug, initialAction, inDrawer, refresh, refreshing }: { b
         <div className="actions issue-detail-tools">
           <Button variant="ghost" size="sm" aria-label="Refresh issue" disabled={refreshing} onClick={refresh}><RefreshCw size={15} /> {refreshing ? "Refreshing..." : "Refresh issue"}</Button>
           <Button variant="ghost" size="sm" onClick={() => void copy(identifier, 'Issue ID')}><Clipboard size={15} /> Copy ID</Button>
-          <Button variant="ghost" size="sm" onClick={() => void copy(new URL(issuePath(project.id, bug.id), window.location.origin).href, 'Link')}><Link2 size={15} /> Copy link</Button>
+          <Button variant="ghost" size="sm" onClick={() => void copy(new URL(issueHref, window.location.origin).href, 'Link')}><Link2 size={15} /> Copy link</Button>
           {inDrawer && <Button variant="outline" size="sm" asChild><Link to={issuePath(project.id, bug.id)}>Open full issue</Link></Button>}
         </div>
       </div>

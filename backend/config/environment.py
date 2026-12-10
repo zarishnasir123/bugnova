@@ -1,5 +1,7 @@
 import os
 import re
+from pathlib import Path
+from stat import S_IMODE
 from ipaddress import ip_address, ip_network
 from urllib.parse import urlsplit
 
@@ -20,6 +22,18 @@ def load_environment(dotenv_path, environ=None):
     if mode == "development":
         local = {key: value for key, value in dotenv_values(dotenv_path).items() if value is not None}
         values = {**local, **values}
+    elif production_file := environ.get("BUGNOVA_PRODUCTION_ENV_FILE"):
+        location = Path(production_file)
+        if not location.is_absolute() or not location.is_file():
+            raise ImproperlyConfigured("BUGNOVA_PRODUCTION_ENV_FILE must name an absolute regular file.")
+        try:
+            with location.open(encoding="utf-8") as stream:
+                if os.name == "posix" and S_IMODE(os.fstat(stream.fileno()).st_mode) & 0o077:
+                    raise ImproperlyConfigured("Remove group and other access to the production environment file.")
+                configured = dotenv_values(stream=stream, interpolate=False)
+        except (OSError, UnicodeError):
+            raise ImproperlyConfigured("The production environment file could not be read.") from None
+        values = {**{key: value for key, value in configured.items() if value is not None}, **values}
     return Environment(mode, values)
 
 
@@ -99,6 +113,24 @@ class Environment:
             raise ImproperlyConfigured("BUGNOVA_TRUSTED_PROXIES cannot trust all addresses.")
         return networks
 
+    def url_prefix(self):
+        prefix = self.values.get("BUGNOVA_URL_PREFIX", "").removesuffix("/")
+        if prefix and not re.fullmatch(r"(?:/[A-Za-z0-9][A-Za-z0-9_-]*)+", prefix):
+            raise ImproperlyConfigured("BUGNOVA_URL_PREFIX must be an absolute URL path.")
+        return prefix
+
+    def database_options(self):
+        modes = {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
+        mode = self.values.get("DB_SSLMODE", "require" if self.production else "prefer")
+        if mode not in modes or (self.production and mode in {"disable", "allow", "prefer"}):
+            raise ImproperlyConfigured("DB_SSLMODE must use TLS in production and be a valid PostgreSQL SSL mode.")
+        options = {"sslmode": mode}
+        if self.production:
+            options["connect_timeout"] = 5
+        if root_certificate := self.values.get("DB_SSLROOTCERT"):
+            options["sslrootcert"] = root_certificate
+        return options
+
     def signing_secrets(self):
         django_key = self.required("DJANGO_SECRET_KEY")
         jwt_key = self.required("JWT_SIGNING_KEY")
@@ -122,6 +154,11 @@ def _valid_host(host):
     return len(host) <= 253 and all(HOST_LABEL.fullmatch(label) for label in host.split("."))
 
 
+def is_alwaysdata_edge(request):
+    # The dedicated managed WSGI entry point supplies this internal marker.
+    return settings.BUGNOVA_ALWAYSDATA_PROXY and request.META.get("BUGNOVA_ALWAYSDATA_EDGE") is True
+
+
 class TrustedProxyTLSMiddleware:
     """Pass the edge's HTTPS assertion to Django only for configured direct peers."""
 
@@ -129,11 +166,13 @@ class TrustedProxyTLSMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        if settings.BUGNOVA_TRUST_PROXY_PROTO:
-            request.META.pop("BUGNOVA_VERIFIED_PROXY_PROTO", None)
-            protocol = request.META.get("HTTP_X_FORWARDED_PROTO")
-            if protocol in {"http", "https"} and self._trusted_peer(request):
-                request.META["BUGNOVA_VERIFIED_PROXY_PROTO"] = protocol
+        request.META.pop("BUGNOVA_VERIFIED_PROXY_PROTO", None)
+        protocol = request.META.get("HTTP_X_FORWARDED_PROTO")
+        if protocol in {"http", "https"} and (
+            is_alwaysdata_edge(request)
+            or (settings.BUGNOVA_TRUST_PROXY_PROTO and self._trusted_peer(request))
+        ):
+            request.META["BUGNOVA_VERIFIED_PROXY_PROTO"] = protocol
         return self.get_response(request)
 
     @staticmethod

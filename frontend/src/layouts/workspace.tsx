@@ -4,7 +4,7 @@ import { BarChart3, ChevronDown, ChevronRight, CircleHelp, ClipboardCheck, Comma
 import { useEffect, useState } from 'react'
 import { Link, Navigate, NavLink, Outlet, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { api, apiError } from '@/api/client'
+import { api, apiDocumentationUrl, apiError } from '@/api/client'
 import { Brand, EmptyState, initials, Notice, Spinner } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -27,7 +27,6 @@ const routes = [
   { path: '/activity', label: 'Activity', icon: History },
 ]
 type ProjectSource = ProjectSummary | ProjectDetail
-const documentationUrl = (import.meta.env.VITE_API_BASE_URL?.trim() || '/api').replace(/\/+$/, '') + '/docs/'
 
 export function ThemeMenu() {
   const { theme, setTheme } = useTheme()
@@ -164,7 +163,7 @@ export function Workspace() {
           : <NavLink to="/projects" className="nav-link" title="My projects" onClick={() => setMobile(false)}><Gauge size={16} /><span className="nav-text">My projects</span></NavLink>}
       </nav>
       <nav className="sidebar-footer">
-        <a href={documentationUrl} target="_blank" rel="noreferrer" className="nav-link" title="API documentation"><CircleHelp size={16} /><span className="nav-text">API documentation</span></a>
+        <a href={apiDocumentationUrl} target="_blank" rel="noreferrer" className="nav-link" title="API documentation"><CircleHelp size={16} /><span className="nav-text">API documentation</span></a>
         <NavLink to="/settings" className="nav-link" title="Account settings" onClick={() => setMobile(false)}><Settings size={16} /><span className="nav-text">Account settings</span></NavLink>
       </nav>
     </aside>

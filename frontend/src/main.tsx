@@ -21,7 +21,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
+        <BrowserRouter basename={import.meta.env.BASE_URL}>
           <AuthProvider><App /><Toaster position="bottom-right" richColors toastOptions={{ style: { background: 'var(--panel)', color: 'var(--text)', borderColor: 'var(--border)' } }} /></AuthProvider>
         </BrowserRouter>
       </QueryClientProvider>

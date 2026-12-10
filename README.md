@@ -2,9 +2,13 @@
 
 BugNova tracks software bugs from reporting through QA verification and release approval. The React dashboard uses Django's JSON API and reads historical analytics from PostgreSQL.
 
+## Live deployment
+
+[Open BugNova](https://zarish-nasir12.alwaysdata.net/bugnova/) or try its [Swagger API documentation](https://zarish-nasir12.alwaysdata.net/bugnova/api/docs/).
+
 ## Demo screenshots
 
-Both views show Harbor Commerce, a project populated with synthetic demo data.
+Both views show Harbor Commerce with synthetic data from local development. The hosted app shows activity from each user's projects.
 
 ![Harbor Commerce project overview with issue totals, an open-issues trend, and daily QA activity](docs/screenshots/project-overview.png)
 
@@ -101,6 +105,7 @@ Tokens stay in browser memory. Reloading the page clears those credentials and r
 
 - [Contributing and running tests](CONTRIBUTING.md)
 - [API reference](backend/docs/API.md) and [OpenAPI source](backend/docs/openapi.yaml)
+- [Deploy on alwaysdata Free](docs/DEPLOYMENT.md)
 - [Frontend setup, browser tests, and API limits](frontend/README.md)
 - [Analytics query design and benchmarks](backend/docs/analytics-performance.md)
 - [Security reporting](SECURITY.md)

@@ -14,7 +14,11 @@ type Schemas = components['schemas']
 type TrendRow = Schemas['BugTrendDay']
 type DistributionRow = { label: string; value: number; color: string }
 
-const poll = { refetchInterval: 10000, refetchIntervalInBackground: false }
+const pollSeconds = Number(import.meta.env.VITE_ANALYTICS_POLL_SECONDS ?? 10)
+const poll = {
+  refetchInterval: Number.isFinite(pollSeconds) && pollSeconds >= 1 ? pollSeconds * 1000 : 10000,
+  refetchIntervalInBackground: false,
+}
 const dayLabel = (value: string) => format(parseISO(value), 'MMM d')
 const chartLabel = { fill: 'var(--muted)', fontSize: 11 }
 const chartStyle = { background: 'var(--raised)', border: '1px solid var(--border-strong)', borderRadius: 7, color: 'var(--text)', fontSize: 11 }

@@ -11,7 +11,8 @@ interface AuthenticatedRequest extends InternalAxiosRequestConfig {
   retried?: boolean;
 }
 
-const baseURL = import.meta.env.VITE_API_BASE_URL?.trim() || "/api";
+const baseURL = (import.meta.env.VITE_API_BASE_URL?.trim() || import.meta.env.BASE_URL + "api").replace(/\/+$/, "");
+export const apiDocumentationUrl = baseURL + "/docs/";
 
 export const publicApi = axios.create({ baseURL, timeout: 15000, withCredentials: false });
 export const api = axios.create({ baseURL, timeout: 15000, withCredentials: false });

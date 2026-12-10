@@ -20,6 +20,16 @@ from .environment import load_environment
 BASE_DIR = Path(__file__).resolve().parent.parent
 _env = load_environment(BASE_DIR.parent / ".env")
 BUGNOVA_ENV = _env.mode
+BUGNOVA_URL_PREFIX = _env.url_prefix()
+FORCE_SCRIPT_NAME = BUGNOVA_URL_PREFIX or None
+BUGNOVA_SERVE_FRONTEND = _env.flag("BUGNOVA_SERVE_FRONTEND")
+FRONTEND_DIST = BASE_DIR.parent / "frontend" / "dist"
+if BUGNOVA_SERVE_FRONTEND and not (
+    (FRONTEND_DIST / "index.html").is_file()
+    and (FRONTEND_DIST / "static" / "assets").is_dir()
+):
+    raise ImproperlyConfigured("The compiled BugNova frontend is missing.")
+
 SECRET_KEY, JWT_SIGNING_KEY = _env.signing_secrets()
 DEBUG = not _env.production
 ALLOWED_HOSTS = _env.allowed_hosts()
@@ -27,16 +37,28 @@ CSRF_TRUSTED_ORIGINS = sorted(_env.origins("DJANGO_CSRF_TRUSTED_ORIGINS"))
 BUGNOVA_CORS_ALLOWED_ORIGINS = _env.origins("BUGNOVA_CORS_ALLOWED_ORIGINS")
 BUGNOVA_TRUSTED_PROXY_NETWORKS = _env.trusted_proxy_networks()
 BUGNOVA_TRUST_PROXY_PROTO = _env.flag("BUGNOVA_TRUST_PROXY_PROTO")
+BUGNOVA_ALWAYSDATA_PROXY = _env.flag("BUGNOVA_ALWAYSDATA_PROXY")
+if BUGNOVA_ALWAYSDATA_PROXY and not _env.production:
+    raise ImproperlyConfigured("BUGNOVA_ALWAYSDATA_PROXY is only supported in production.")
 if BUGNOVA_TRUST_PROXY_PROTO and not BUGNOVA_TRUSTED_PROXY_NETWORKS:
     raise ImproperlyConfigured("BUGNOVA_TRUST_PROXY_PROTO requires BUGNOVA_TRUSTED_PROXIES.")
 
 SECURE_PROXY_SSL_HEADER = (
-    ("BUGNOVA_VERIFIED_PROXY_PROTO", "https") if BUGNOVA_TRUST_PROXY_PROTO else None
+    ("BUGNOVA_VERIFIED_PROXY_PROTO", "https")
+    if BUGNOVA_TRUST_PROXY_PROTO or BUGNOVA_ALWAYSDATA_PROXY
+    else None
 )
 SECURE_SSL_REDIRECT = _env.production
 SESSION_COOKIE_SECURE = _env.production
 CSRF_COOKIE_SECURE = _env.production
-SECURE_HSTS_SECONDS = _env.positive_int("DJANGO_HSTS_SECONDS", 3600) if _env.production else 0
+if BUGNOVA_URL_PREFIX:
+    SESSION_COOKIE_NAME = "bugnova_sessionid"
+    SESSION_COOKIE_PATH = f"{BUGNOVA_URL_PREFIX}/"
+    CSRF_COOKIE_NAME = "bugnova_csrftoken"
+    CSRF_COOKIE_PATH = SESSION_COOKIE_PATH
+SECURE_HSTS_SECONDS = 0
+if _env.production and _env.values.get("DJANGO_HSTS_SECONDS") != "0":
+    SECURE_HSTS_SECONDS = _env.positive_int("DJANGO_HSTS_SECONDS", 3600)
 SECURE_HSTS_INCLUDE_SUBDOMAINS = _env.production and _env.flag("DJANGO_HSTS_INCLUDE_SUBDOMAINS")
 SECURE_HSTS_PRELOAD = _env.production and _env.flag("DJANGO_HSTS_PRELOAD")
 if SECURE_HSTS_PRELOAD and (not SECURE_HSTS_INCLUDE_SUBDOMAINS or SECURE_HSTS_SECONDS < 31536000):
@@ -69,6 +91,7 @@ MIDDLEWARE = [
     'config.middleware.APIResponseMiddleware',
     'config.environment.TrustedProxyTLSMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    *(["whitenoise.middleware.WhiteNoiseMiddleware"] if _env.production else []),
     'config.cors.APICorsMiddleware',
     'config.ratelimit.RateLimitMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -111,6 +134,7 @@ DATABASES = {
         "PASSWORD": _env.required("DB_PASSWORD", allow_blank=True),
         "HOST": _env.required("DB_HOST", allow_blank=True),
         "PORT": _env.required("DB_PORT", allow_blank=True),
+        "OPTIONS": _env.database_options(),
     }
 }
 
@@ -149,8 +173,15 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
-STATIC_URL = 'static/'
-STATIC_ROOT = BASE_DIR / 'staticfiles'
+STATIC_URL = f"{BUGNOVA_URL_PREFIX}/static/" if BUGNOVA_URL_PREFIX else "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
+STATICFILES_DIRS = [FRONTEND_DIST / "static"] if BUGNOVA_SERVE_FRONTEND else []
+if _env.production:
+    STORAGES = {
+        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+        "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
+    }
+    WHITENOISE_IMMUTABLE_FILE_TEST = r"^/static/assets/[^/]+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$"
 
 
 # Email

@@ -17,6 +17,9 @@ class RefreshSession(models.Model):
     expires_at = models.DateTimeField()
     revoked_at = models.DateTimeField(null=True)
 
+    class Meta:
+        indexes = [models.Index(fields=["expires_at", "id"], name="refresh_session_expiry_idx")]
+
 
 class RefreshToken(models.Model):
     session = models.ForeignKey(RefreshSession, on_delete=models.CASCADE)

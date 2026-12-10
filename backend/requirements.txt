@@ -3,3 +3,4 @@ PyJWT==2.15.1
 psycopg[binary]==3.3.9
 python-dotenv==1.2.4
 Faker==40.63.0
+whitenoise==6.12.0

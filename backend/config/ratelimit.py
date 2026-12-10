@@ -7,6 +7,7 @@ from django.db import DatabaseError, connection
 from django.utils.crypto import salted_hmac
 
 from config.api import api_error
+from config.environment import is_alwaysdata_edge
 from ratelimits.models import RateLimitBucket
 
 
@@ -57,6 +58,8 @@ class RateLimitMiddleware:
 
 def client_address(request):
     """Use the immediate peer unless a trusted proxy supplied the forwarding chain."""
+    if is_alwaysdata_edge(request) and (address := _parse_address(request.headers.get("X-Real-IP", ""))):
+        return str(address)
     peer = _parse_address(request.META.get("REMOTE_ADDR", ""))
     if peer is None:
         return "unknown"

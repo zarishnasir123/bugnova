@@ -1,6 +1,8 @@
 .env
 .env.*
 !.env.example
+production.env
+bugnova-*.tar.gz
 .venv/
 __pycache__/
 *.pyc
