@@ -4,7 +4,7 @@
 
 **Software bug triage and release readiness system**
 
-A Django and PostgreSQL backend that moves every bug through triage, development and independent QA verification, and only lets a release ship once each of its bugs has a verified fix. A React and TypeScript dashboard consumes the JSON API.
+A Django and PostgreSQL backend that moves every bug through triage, development and independent QA verification, and blocks release approval until every selected bug has a successfully verified fix. A React and TypeScript dashboard consumes the JSON API.
 
 [Live app](https://zarish-nasir12.alwaysdata.net/bugnova/) · [Swagger API docs](https://zarish-nasir12.alwaysdata.net/bugnova/api/docs/) · [API guide](backend/docs/API.md) · [OpenAPI schema](backend/docs/openapi.yaml)
 
@@ -29,7 +29,7 @@ BugNova encodes that process in the backend:
 - **Project-level roles.** Each project has its own Lead, Developer and QA members, and every request checks the caller's current membership in the database.
 - **A controlled workflow.** A bug can only move `NEW → TRIAGED → IN_PROGRESS → READY_FOR_QA → CLOSED`, and only the right role can make each move.
 - **Independent QA.** The person who submitted a fix cannot verify it, and a QA decision about an older fix attempt is rejected.
-- **A release gate.** A release can only be approved when every bug in its scope has a verified fix for its latest attempt.
+- **A release approval gate.** Approval is blocked until every bug in the release has a successfully verified fix for its latest attempt.
 - **Audit history and analytics.** Every change writes an audit event, and the dashboard reads 7, 30 and 90-day trends aggregated in PostgreSQL.
 
 ## Screenshots
@@ -176,7 +176,7 @@ Two people acting on the same record at the same moment is normal in a team tool
 
 ## Release readiness engine
 
-`GET /api/projects/{id}/releases/{release_id}/readiness/` evaluates a release in one aggregate query and returns whether it can ship, how many bugs are still pending, and a list of blockers:
+`GET /api/projects/{id}/releases/{release_id}/readiness/` evaluates a release in one aggregate query and returns whether it can be approved, how many bugs are still pending, and a list of blockers:
 
 | Bug state | Blocker code |
 |---|---|
